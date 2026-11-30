@@ -69,8 +69,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     if (!isSupabaseConfigured) {
       setErrorMsg(
         isSupabaseKeyMalformed
-          ? 'ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ไม่ใช่ API Key ของ Supabase (ดูเหมือนจะเป็นรหัสผ่าน Database) กรุณาใช้ Publishable key (ขึ้นต้นด้วย sb_publishable_...) หรือ anon public key (ขึ้นต้นด้วย eyJ...) จาก Supabase -> Project Settings -> API Keys แล้วรีสตาร์ท npm run dev'
-          : 'ยังไม่ได้ใส่ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนเข้าสู่ระบบจริง'
+          ? 'ค่า NEXT_PUBLIC_SUPABASE_ANON_KEY ในไฟล์ .env ไม่ใช่ API Key ของ Supabase (ดูเหมือนจะเป็นรหัสผ่าน Database) กรุณาใช้ Publishable key (ขึ้นต้นด้วย sb_publishable_...) หรือ anon public key (ขึ้นต้นด้วย eyJ...) จาก Supabase -> Project Settings -> API Keys แล้วรีสตาร์ท npm run dev'
+          : 'ยังไม่ได้ใส่ค่า NEXT_PUBLIC_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนเข้าสู่ระบบจริง'
       );
       return;
     }
@@ -116,8 +116,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     if (!isSupabaseConfigured) {
       setErrorMsg(
         isSupabaseKeyMalformed
-          ? 'ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ไม่ใช่ API Key ของ Supabase (ดูเหมือนจะเป็นรหัสผ่าน Database) กรุณาใช้ Publishable key (ขึ้นต้นด้วย sb_publishable_...) หรือ anon public key (ขึ้นต้นด้วย eyJ...) จาก Supabase -> Project Settings -> API Keys แล้วรีสตาร์ท npm run dev'
-          : 'ยังไม่ได้ใส่ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนสมัครสมาชิกจริง'
+          ? 'ค่า NEXT_PUBLIC_SUPABASE_ANON_KEY ในไฟล์ .env ไม่ใช่ API Key ของ Supabase (ดูเหมือนจะเป็นรหัสผ่าน Database) กรุณาใช้ Publishable key (ขึ้นต้นด้วย sb_publishable_...) หรือ anon public key (ขึ้นต้นด้วย eyJ...) จาก Supabase -> Project Settings -> API Keys แล้วรีสตาร์ท npm run dev'
+          : 'ยังไม่ได้ใส่ค่า NEXT_PUBLIC_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนสมัครสมาชิกจริง'
       );
       return;
     }
@@ -208,7 +208,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                 <span>เชื่อมต่อโปรเจค {projectHost} แล้ว</span>
               </div>
               <p className="text-[var(--text-secondary)] leading-relaxed">
-                วางค่า <code className="font-mono-num text-[var(--text-primary)]">VITE_SUPABASE_ANON_KEY</code>{' '}
+                วางค่า <code className="font-mono-num text-[var(--text-primary)]">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{' '}
                 ลงในไฟล์ <code className="font-mono-num text-[var(--text-primary)]">.env</code>{' '}
                 เพื่อเปิดใช้งานระบบสมัครสมาชิก ล็อกอิน และซิงก์ข้อมูลจริง
               </p>

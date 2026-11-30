@@ -66,6 +66,9 @@ interface RemoteVaultRow {
 }
 
 function loadInitialVaultSnapshot(): InitialVaultSnapshot {
+  if (typeof window === 'undefined') {
+    return { data: createEmptyVaultData(), isEncrypted: false, isLocked: false };
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
@@ -125,6 +128,7 @@ function translateAuthError(message: string): string {
 
 export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === 'dark' || saved === 'light') return saved;
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -157,6 +161,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     null
   );
   const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
     return (
       window.matchMedia('(display-mode: standalone)').matches ||
       Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone)
@@ -473,7 +478,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const signInWithUsername = useCallback(
     async (username: string, password: string): Promise<AuthActionResult> => {
       if (!supabase) {
-        return { ok: false, error: 'ยังไม่ได้ตั้งค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env' };
+        return { ok: false, error: 'ยังไม่ได้ตั้งค่า NEXT_PUBLIC_SUPABASE_ANON_KEY ในไฟล์ .env' };
       }
       authActionInProgressRef.current = true;
       try {
@@ -499,7 +504,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const signUpWithUsername = useCallback(
     async (username: string, password: string, seedSample: boolean): Promise<AuthActionResult> => {
       if (!supabase) {
-        return { ok: false, error: 'ยังไม่ได้ตั้งค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env' };
+        return { ok: false, error: 'ยังไม่ได้ตั้งค่า NEXT_PUBLIC_SUPABASE_ANON_KEY ในไฟล์ .env' };
       }
       const check = validateSignupUsername(username);
       if (!check.ok) {

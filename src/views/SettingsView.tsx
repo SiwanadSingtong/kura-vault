@@ -195,7 +195,7 @@ export const SettingsView: React.FC = () => {
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               {isSupabaseConfigured
                 ? 'ขณะนี้คุณกำลังใช้งานในโหมด Local ชั่วคราว เข้าสู่ระบบหรือสมัครสมาชิกด้วย Username & Password เพื่อให้ข้อมูลซิงก์ข้ามคอมพิวเตอร์และมือถืออัตโนมัติ'
-                : 'โปรเจคผูก URL กับ Supabase เรียบร้อยแล้ว เพียงนำค่า VITE_SUPABASE_ANON_KEY มาใส่ในไฟล์ .env และรัน supabase/schema.sql เพื่อเปิดระบบล็อกอินและซิงก์ข้ามเครื่อง'}
+                : 'โปรเจคผูก URL กับ Supabase เรียบร้อยแล้ว เพียงนำค่า NEXT_PUBLIC_SUPABASE_ANON_KEY มาใส่ในไฟล์ .env และรัน supabase/schema.sql เพื่อเปิดระบบล็อกอินและซิงก์ข้ามเครื่อง'}
             </p>
             <button
               type="button"
