@@ -49,8 +49,6 @@ interface LibraryViewProps {
   onConsumedAutoOpen?: () => void;
 }
 
-const MAX_LOCAL_FILE_BYTES = 2 * 1024 * 1024; // 2 MB limit for Phase 1 local preview before Supabase Storage
-
 export const LibraryView: React.FC<LibraryViewProps> = ({
   initialSubTab = 'bookmarks',
   autoOpenNew,
@@ -58,11 +56,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 }) => {
   const {
     data,
+    authUser,
     saveBookmark,
     deleteBookmark,
     togglePinBookmark,
     saveDocument,
     deleteDocument,
+    uploadDocumentFile,
+    resolveDocumentUrl,
     saveNote,
     deleteNote,
     togglePinNote,
@@ -106,10 +107,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [docMimeType, setDocMimeType] = useState<string | undefined>(undefined);
   const [docFileSize, setDocFileSize] = useState<number | undefined>(undefined);
   const [docDataUrl, setDocDataUrl] = useState<string | undefined>(undefined);
+  const [docStoragePath, setDocStoragePath] = useState<string | undefined>(undefined);
+  const [docUploading, setDocUploading] = useState(false);
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Preview Modal for local image/PDF document
+  // Preview Modal for local or Supabase Storage image/PDF document
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   // Note Modal
   const [noteModalOpen, setNoteModalOpen] = useState<boolean>(
@@ -151,6 +155,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     setDocMimeType(undefined);
     setDocFileSize(undefined);
     setDocDataUrl(undefined);
+    setDocStoragePath(undefined);
     setDocModalOpen(true);
   }, []);
 
@@ -215,26 +220,33 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     setBmModalOpen(false);
   };
 
-  const handleDocFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDocFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > MAX_LOCAL_FILE_BYTES) {
-      showToast('โหมด Local เฟส 1 รองรับไฟล์แนบสูงสุด 2 MB (หรือวางลิงก์ Cloud Drive แทนได้)');
-      e.target.value = '';
+    setDocUploading(true);
+    const uploaded = await uploadDocumentFile(file);
+    setDocUploading(false);
+    e.target.value = '';
+    if (!uploaded) return;
+
+    setDocFileName(uploaded.fileName);
+    setDocMimeType(uploaded.mimeType);
+    setDocFileSize(uploaded.fileSize);
+    setDocDataUrl(uploaded.dataUrl);
+    setDocStoragePath(uploaded.storagePath);
+    if (!docTitle.trim()) {
+      setDocTitle(uploaded.fileName.replace(/\.[^.]+$/, ''));
+    }
+  };
+
+  const handleOpenPreview = async (doc: DocumentItem) => {
+    const url = await resolveDocumentUrl(doc);
+    if (!url) {
+      showToast('ไม่สามารถเปิดไฟล์นี้ได้ในขณะนี้');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setDocFileName(file.name);
-      setDocMimeType(file.type || 'application/octet-stream');
-      setDocFileSize(file.size);
-      setDocDataUrl(typeof reader.result === 'string' ? reader.result : undefined);
-      if (!docTitle.trim()) {
-        setDocTitle(file.name.replace(/\.[^.]+$/, ''));
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    setPreviewDoc(doc);
+    setPreviewUrl(url);
   };
 
   const handleSaveDocument = (e: React.FormEvent) => {
@@ -248,6 +260,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       mimeType: docMimeType,
       fileSize: docFileSize,
       dataUrl: docDataUrl,
+      storagePath: docStoragePath,
       externalUrl: docExternalUrl.trim() || undefined,
       expiryDate: docExpiryDate || undefined,
       linkedAssetId: docLinkedAssetId || undefined,
@@ -749,24 +762,26 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
-                                {doc.dataUrl && (
+                                {(doc.dataUrl || doc.storagePath) && (
                                   <>
                                     <button
                                       type="button"
-                                      onClick={() => setPreviewDoc(doc)}
+                                      onClick={() => void handleOpenPreview(doc)}
                                       className="kura-btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1"
                                     >
                                       <Eye size={13} weight="bold" />
                                       เปิดดู
                                     </button>
-                                    <a
-                                      href={doc.dataUrl}
-                                      download={doc.fileName || `${doc.title}.bin`}
-                                      className="kura-btn-ghost p-1.5"
-                                      title="ดาวน์โหลดไฟล์"
-                                    >
-                                      <DownloadSimple size={14} weight="bold" />
-                                    </a>
+                                    {doc.dataUrl && (
+                                      <a
+                                        href={doc.dataUrl}
+                                        download={doc.fileName || `${doc.title}.bin`}
+                                        className="kura-btn-ghost p-1.5"
+                                        title="ดาวน์โหลดไฟล์"
+                                      >
+                                        <DownloadSimple size={14} weight="bold" />
+                                      </a>
+                                    )}
                                   </>
                                 )}
                                 {doc.externalUrl && (
@@ -794,6 +809,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                                     setDocMimeType(doc.mimeType);
                                     setDocFileSize(doc.fileSize);
                                     setDocDataUrl(doc.dataUrl);
+                                    setDocStoragePath(doc.storagePath);
                                     setDocModalOpen(true);
                                   }}
                                   className="kura-btn-ghost p-1.5"
@@ -844,10 +860,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       </div>
                       <div className="pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
-                          {doc.dataUrl && (
+                          {(doc.dataUrl || doc.storagePath) && (
                             <button
                               type="button"
-                              onClick={() => setPreviewDoc(doc)}
+                              onClick={() => void handleOpenPreview(doc)}
                               className="kura-btn-secondary px-2.5 py-1 text-xs"
                             >
                               เปิดดูไฟล์
@@ -1173,14 +1189,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div>
                 <button
                   type="button"
+                  disabled={docUploading}
                   onClick={() => docFileInputRef.current?.click()}
                   className="kura-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
                 >
                   <UploadSimple size={14} weight="bold" />
-                  เลือกไฟล์ PDF หรือรูปภาพจากเครื่อง
+                  {docUploading ? 'กำลังอัปโหลดไฟล์...' : 'เลือกไฟล์ PDF หรือรูปภาพจากเครื่อง'}
                 </button>
                 <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-                  รองรับสูงสุด 2 MB บนเครื่อง (ในเฟส 2 เชื่อม Supabase Storage จะรองรับไฟล์ใหญ่ขึ้นได้)
+                  {authUser
+                    ? 'อัปโหลดเข้า Supabase Private Storage ได้สูงสุด 10 MB'
+                    : 'โหมด Local รองรับสูงสุด 2 MB (เข้าสู่ระบบ Supabase เพื่ออัปโหลดได้ถึง 10 MB)'}
                 </p>
               </div>
             )}
@@ -1261,22 +1280,25 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {/* Document Preview Modal */}
       <Modal
         open={Boolean(previewDoc)}
-        onClose={() => setPreviewDoc(null)}
+        onClose={() => {
+          setPreviewDoc(null);
+          setPreviewUrl(null);
+        }}
         title={previewDoc?.title || 'พรีวิวเอกสาร'}
         subtitle={previewDoc?.fileName}
         maxWidthClass="sm:max-w-3xl"
       >
-        {previewDoc?.dataUrl && (
+        {previewDoc && previewUrl && (
           <div className="space-y-3">
             {previewDoc.mimeType?.startsWith('image/') ? (
               <img
-                src={previewDoc.dataUrl}
+                src={previewUrl}
                 alt={previewDoc.title}
                 className="w-full max-h-[65dvh] object-contain rounded-md border border-[var(--border-hairline)]"
               />
             ) : previewDoc.mimeType?.includes('pdf') ? (
               <iframe
-                src={previewDoc.dataUrl}
+                src={previewUrl}
                 title={previewDoc.title}
                 className="w-full h-[65dvh] rounded-md border border-[var(--border-hairline)]"
               />
@@ -1287,12 +1309,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             )}
             <div className="flex justify-end">
               <a
-                href={previewDoc.dataUrl}
+                href={previewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
                 download={previewDoc.fileName || previewDoc.title}
                 className="kura-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
               >
                 <DownloadSimple size={14} weight="bold" />
-                ดาวน์โหลดไฟล์
+                เปิด / ดาวน์โหลดไฟล์
               </a>
             </div>
           </div>

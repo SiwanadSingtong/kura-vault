@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
+import { AuthScreen } from './components/modals/AuthScreen';
 import { LockScreen } from './components/modals/LockScreen';
 import { QuickCommandModal } from './components/modals/QuickCommandModal';
 import { Toast } from './components/ui/Toast';
@@ -24,7 +25,15 @@ const ALT_TAB_MAP: Record<string, NavTab> = {
 };
 
 const VaultWorkspace: React.FC = () => {
-  const { isInitialized, isLocked, lockVault } = useVault();
+  const {
+    isInitialized,
+    isLocked,
+    lockVault,
+    authUser,
+    authLoading,
+    localGuestMode,
+    enterLocalGuestMode,
+  } = useVault();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [autoOpenNewForTab, setAutoOpenNewForTab] = useState<NavTab | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -41,32 +50,41 @@ const VaultWorkspace: React.FC = () => {
     setAutoOpenNewForTab(null);
   }, []);
 
-  // Global keyboard shortcuts:
-  // Ctrl/Cmd + K (Search), Ctrl/Cmd + L (Lock Vault), Alt + 1..6 (Switch modules)
+  const showingWorkspace = Boolean(authUser || localGuestMode) && !isLocked && !authLoading;
+
   useEffect(() => {
+    if (!showingWorkspace) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (!isLocked) setSearchOpen((prev) => !prev);
+        setSearchOpen((prev) => !prev);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') {
         e.preventDefault();
-        if (!isLocked) lockVault();
+        lockVault();
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && ALT_TAB_MAP[e.key]) {
         e.preventDefault();
-        if (!isLocked) {
-          handleNavigate(ALT_TAB_MAP[e.key], false);
-        }
+        handleNavigate(ALT_TAB_MAP[e.key], false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isLocked, lockVault, handleNavigate]);
+  }, [showingWorkspace, lockVault, handleNavigate]);
 
-  if (!isInitialized) {
+  if (!isInitialized || authLoading) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)]">
-        กำลังเปิดคลังข้อมูล KURA...
+        กำลังเชื่อมต่อคลังข้อมูล KURA...
       </div>
+    );
+  }
+
+  // Show Login / Simple Signup / Forgot Password screen if not logged in (unless user enters local mode)
+  if (!authUser && !localGuestMode) {
+    return (
+      <>
+        <AuthScreen onContinueLocal={enterLocalGuestMode} />
+        <Toast />
+      </>
     );
   }
 

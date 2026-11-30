@@ -16,6 +16,20 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export interface AuthUserInfo {
+  id: string;
+  username: string;
+  email?: string;
+}
+
+export type SyncStatus = 'local' | 'syncing' | 'synced' | 'error';
+
+export interface AuthActionResult {
+  ok: boolean;
+  error?: string;
+  notice?: string;
+}
+
 export interface VaultContextValue {
   isInitialized: boolean;
   isEncrypted: boolean;
@@ -23,6 +37,26 @@ export interface VaultContextValue {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
 
+  // Supabase Auth & Cloud Sync
+  authUser: AuthUserInfo | null;
+  authLoading: boolean;
+  localGuestMode: boolean;
+  enterLocalGuestMode: () => void;
+  openAuthScreen: () => void;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  lastSyncedAt: string | null;
+  signInWithUsername: (username: string, password: string) => Promise<AuthActionResult>;
+  signUpWithUsername: (
+    username: string,
+    password: string,
+    seedSample: boolean
+  ) => Promise<AuthActionResult>;
+  requestPasswordReset: (usernameOrEmail: string) => Promise<AuthActionResult>;
+  signOut: () => Promise<void>;
+  syncNow: () => Promise<void>;
+
+  // Vault Security
   initializeVault: (mode: 'sample' | 'empty', passcode?: string) => Promise<void>;
   unlockVault: (passcode: string) => Promise<boolean>;
   lockVault: () => void;
@@ -57,6 +91,10 @@ export interface VaultContextValue {
 
   saveDocument: (entry: Omit<DocumentItem, 'id' | 'updatedAt'> & { id?: string }) => void;
   deleteDocument: (id: string) => void;
+  uploadDocumentFile: (
+    file: File
+  ) => Promise<{ storagePath?: string; dataUrl?: string; fileName: string; mimeType: string; fileSize: number } | null>;
+  resolveDocumentUrl: (doc: DocumentItem) => Promise<string | null>;
 
   saveNote: (entry: Omit<PrivateNote, 'id' | 'updatedAt'> & { id?: string }) => void;
   deleteNote: (id: string) => void;

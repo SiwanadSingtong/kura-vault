@@ -1,14 +1,18 @@
 import {
+  ArrowsClockwise,
   Bank,
   BookmarkSimple,
   CalendarCheck,
+  CloudCheck,
+  CloudWarning,
   GearSix,
   Key,
   LockKey,
-  LockSimpleOpen,
   MagnifyingGlass,
   Moon,
   Receipt,
+  SignIn,
+  SignOut,
   SquaresFour,
   Sun,
 } from '@phosphor-icons/react';
@@ -30,7 +34,19 @@ export const AppShell: React.FC<AppShellProps> = ({
   onOpenSearch,
   children,
 }) => {
-  const { data, theme, toggleTheme, isEncrypted, lockVault } = useVault();
+  const {
+    data,
+    theme,
+    toggleTheme,
+    isEncrypted,
+    lockVault,
+    authUser,
+    syncStatus,
+    syncError,
+    syncNow,
+    signOut,
+    openAuthScreen,
+  } = useVault();
 
   const netWorth = useMemo(() => {
     return data.assets.reduce((acc, item) => {
@@ -106,6 +122,53 @@ export const AppShell: React.FC<AppShellProps> = ({
     },
   ];
 
+  const renderSyncBadge = () => {
+    if (!authUser) {
+      return (
+        <button
+          type="button"
+          onClick={openAuthScreen}
+          className="kura-badge kura-badge-neutral hover:opacity-90"
+          title="คลิกเพื่อเข้าสู่ระบบและซิงก์ข้อมูลกับ Supabase"
+        >
+          Local
+        </button>
+      );
+    }
+    if (syncStatus === 'syncing') {
+      return (
+        <span className="kura-badge kura-badge-info" title="กำลังซิงก์ข้อมูลกับ Supabase">
+          <ArrowsClockwise size={11} weight="bold" className="animate-spin" />
+          Syncing
+        </span>
+      );
+    }
+    if (syncStatus === 'error') {
+      return (
+        <button
+          type="button"
+          onClick={() => void syncNow()}
+          className="kura-badge kura-badge-danger"
+          title={syncError || 'ซิงก์ไม่สำเร็จ คลิกเพื่อลองใหม่'}
+        >
+          <CloudWarning size={11} weight="bold" />
+          Retry
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => void syncNow()}
+        className="kura-badge kura-badge-positive"
+        title="ซิงก์ข้อมูลกับ Supabase แล้ว (คลิกเพื่อซิงก์ทันที)"
+      >
+        <CloudCheck size={11} weight="bold" />
+        Synced
+      </button>
+    );
+  };
+
   return (
     <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Sidebar */}
@@ -128,24 +191,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </button>
 
-          <span
-            className={`kura-badge ${
-              isEncrypted ? 'kura-badge-positive' : 'kura-badge-neutral'
-            }`}
-            title={isEncrypted ? 'เข้ารหัส AES-256 เปิดอยู่' : 'เก็บข้อมูลบนเบราว์เซอร์ (Local)'}
-          >
-            {isEncrypted ? (
-              <>
-                <LockKey size={11} weight="bold" />
-                AES-256
-              </>
-            ) : (
-              <>
-                <LockSimpleOpen size={11} weight="bold" />
-                Local
-              </>
-            )}
-          </span>
+          {renderSyncBadge()}
         </div>
 
         {/* Search Trigger */}
@@ -200,7 +246,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        {/* Bottom Sidebar Summary & Controls */}
+        {/* Bottom Sidebar Summary & Account Controls */}
         <div className="p-4 border-t border-[var(--border-hairline)] space-y-3">
           <button
             type="button"
@@ -213,10 +259,37 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </button>
 
-          <div className="flex items-center justify-between px-1 text-[10.5px] text-[var(--text-muted)]">
-            <span>สลับหน้า <kbd className="kura-kbd">Alt+1..6</kbd></span>
-            <span>เพิ่มใหม่ <kbd className="kura-kbd">N</kbd></span>
-          </div>
+          {/* Signed-in user or Login button */}
+          {authUser ? (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold font-mono-num truncate">
+                  @{authUser.username}
+                </div>
+                <div className="text-[10.5px] text-[var(--text-muted)]">
+                  {syncStatus === 'error' ? 'รอซิงก์ข้อมูล' : 'เชื่อมต่อ Supabase แล้ว'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                title="ออกจากระบบ"
+                aria-label="ออกจากระบบ"
+                className="kura-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)] shrink-0"
+              >
+                <SignOut size={15} weight="bold" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={openAuthScreen}
+              className="kura-btn-secondary w-full py-2 px-3 text-xs inline-flex items-center justify-center gap-1.5"
+            >
+              <SignIn size={14} weight="bold" />
+              เข้าสู่ระบบ / สมัครสมาชิก
+            </button>
+          )}
 
           <div className="flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-hairline)]">
             <button
@@ -323,7 +396,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
       </header>
 
-      {/* Main Content Area (Expanded max-w-6xl for airy Desktop tables) */}
+      {/* Main Content Area */}
       <main className="flex-1 min-w-0 pb-24 lg:pb-12">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-10 pt-5 sm:pt-8">
           {children}

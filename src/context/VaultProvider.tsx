@@ -1,3 +1,4 @@
+import type { User } from '@supabase/supabase-js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createEmptyVaultData,
@@ -10,10 +11,21 @@ import {
   getTodayDateString,
   SUBSCRIPTION_CATEGORY_META,
 } from '../lib/format';
+import {
+  deleteDocumentFromStorage,
+  extractDisplayUsername,
+  getSignedDocumentUrl,
+  isSupabaseConfigured,
+  normalizeUsername,
+  supabase,
+  uploadDocumentToStorage,
+  usernameToSupabaseEmail,
+} from '../lib/supabase';
 import type {
   AssetItem,
   BookmarkItem,
   DocumentItem,
+  EncryptedPayload,
   PasswordEntry,
   PrivateNote,
   StoredVaultEnvelope,
@@ -23,18 +35,31 @@ import type {
   VaultPreferences,
 } from '../types/vault';
 import {
+  type AuthActionResult,
+  type AuthUserInfo,
   type BeforeInstallPromptEvent,
+  type SyncStatus,
   VaultContext,
   type VaultContextValue,
 } from './VaultContext';
 
 const STORAGE_KEY = 'kura_personal_vault_v1';
 const THEME_KEY = 'kura_theme_v1';
+const MAX_LOCAL_FILE_BYTES = 2 * 1024 * 1024; // 2 MB fallback in local mode
+const MAX_CLOUD_FILE_BYTES = 10 * 1024 * 1024; // 10 MB in Supabase Storage
 
 interface InitialVaultSnapshot {
   data: VaultData;
   isEncrypted: boolean;
   isLocked: boolean;
+}
+
+interface RemoteVaultRow {
+  user_id: string;
+  username: string;
+  encrypted: boolean;
+  payload: unknown;
+  updated_at: string;
 }
 
 function loadInitialVaultSnapshot(): InitialVaultSnapshot {
@@ -61,6 +86,34 @@ function loadInitialVaultSnapshot(): InitialVaultSnapshot {
   }
 }
 
+function mapSupabaseUser(user: User): AuthUserInfo {
+  return {
+    id: user.id,
+    username: extractDisplayUsername(user.email, user.user_metadata),
+    email: user.email,
+  };
+}
+
+function translateAuthError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'Username หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'บัญชีนี้รอการยืนยันอีเมล — กรุณาปิด "Confirm email" ใน Supabase Dashboard -> Authentication -> Providers -> Email เพื่อให้สมัครด้วย Username ได้ทันที';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return 'Username นี้ถูกใช้งานแล้ว กรุณาเลือกชื่ออื่นหรือสลับไปหน้าเข้าสู่ระบบ';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'ทำรายการถี่เกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
+  }
+  return message;
+}
+
 export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem(THEME_KEY);
@@ -74,7 +127,17 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isLocked, setIsLocked] = useState<boolean>(initialSnapshot.isLocked);
   const [data, setData] = useState<VaultData>(initialSnapshot.data);
 
+  // Supabase Auth & Sync state
+  const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => isSupabaseConfigured);
+  const [localGuestMode, setLocalGuestMode] = useState<boolean>(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const authUserRef = useRef<AuthUserInfo | null>(null);
   const activePasscodeRef = useRef<string | null>(null);
+  const pendingSeedOnFirstLoginRef = useRef<boolean | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const clipboardTimerRef = useRef<number | null>(null);
 
@@ -96,7 +159,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 2800);
+    }, 3000);
   }, []);
 
   useEffect(() => {
@@ -146,32 +209,340 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [installPromptEvent]);
 
-  const persistVault = useCallback(async (nextData: VaultData, passcode: string | null) => {
-    const now = new Date().toISOString();
-    try {
-      if (passcode && passcode.trim().length > 0) {
-        const encrypted = await encryptVaultJson(JSON.stringify(nextData), passcode);
+  // Push current envelope to Supabase user_vaults
+  const pushEnvelopeToCloud = useCallback(
+    async (user: AuthUserInfo, envelope: StoredVaultEnvelope) => {
+      if (!supabase) return;
+      setSyncStatus('syncing');
+      setSyncError(null);
+      const { error } = await supabase.from('user_vaults').upsert(
+        {
+          user_id: user.id,
+          username: user.username,
+          encrypted: envelope.encrypted,
+          payload: envelope.encrypted
+            ? {
+                salt: envelope.salt,
+                iv: envelope.iv,
+                ciphertext: envelope.ciphertext,
+              }
+            : envelope.data,
+          updated_at: envelope.updatedAt,
+        },
+        { onConflict: 'user_id' }
+      );
+
+      if (error) {
+        setSyncStatus('error');
+        setSyncError(
+          error.message.includes('relation') || error.code === '42P01'
+            ? 'ยังไม่ได้รันไฟล์ supabase/schema.sql ใน Supabase SQL Editor'
+            : error.message
+        );
+      } else {
+        setSyncStatus('synced');
+        setSyncError(null);
+        setLastSyncedAt(envelope.updatedAt);
+      }
+    },
+    []
+  );
+
+  const persistVault = useCallback(
+    async (nextData: VaultData, passcode: string | null) => {
+      const now = new Date().toISOString();
+      let envelope: StoredVaultEnvelope;
+
+      try {
+        if (passcode && passcode.trim().length > 0) {
+          const encrypted = await encryptVaultJson(JSON.stringify(nextData), passcode);
+          envelope = {
+            encrypted: true,
+            ...encrypted,
+            updatedAt: now,
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+          setIsEncrypted(true);
+        } else {
+          envelope = {
+            encrypted: false,
+            data: nextData,
+            updatedAt: now,
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+          setIsEncrypted(false);
+        }
+      } catch {
+        showToast('พื้นที่จัดเก็บบนเบราว์เซอร์เต็ม กรุณาลดขนาดไฟล์แนบหรือสำรองข้อมูล');
+        return;
+      }
+
+      if (authUserRef.current && supabase) {
+        await pushEnvelopeToCloud(authUserRef.current, envelope);
+      }
+    },
+    [pushEnvelopeToCloud, showToast]
+  );
+
+  // Pull user's vault from Supabase when logged in
+  const pullCloudVault = useCallback(
+    async (user: AuthUserInfo) => {
+      if (!supabase) return;
+      setSyncStatus('syncing');
+      setSyncError(null);
+
+      const { data: row, error } = await supabase
+        .from('user_vaults')
+        .select('user_id, username, encrypted, payload, updated_at')
+        .eq('user_id', user.id)
+        .maybeSingle<RemoteVaultRow>();
+
+      if (error) {
+        setSyncStatus('error');
+        setSyncError(
+          error.message.includes('relation') || error.code === '42P01'
+            ? 'ยังไม่ได้สร้างตารางใน Supabase (กรุณารัน supabase/schema.sql)'
+            : error.message
+        );
+        return;
+      }
+
+      if (!row) {
+        // Brand-new account: seed sample or empty vault and push up
+        const shouldSeed = pendingSeedOnFirstLoginRef.current ?? true;
+        pendingSeedOnFirstLoginRef.current = null;
+        const fresh = shouldSeed ? createSampleVaultData() : createEmptyVaultData();
+        fresh.preferences.ownerName = user.username;
+        activePasscodeRef.current = null;
+        setData(fresh);
+        setIsEncrypted(false);
+        setIsLocked(false);
+
         const envelope: StoredVaultEnvelope = {
+          encrypted: false,
+          data: fresh,
+          updatedAt: new Date().toISOString(),
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+        await pushEnvelopeToCloud(user, envelope);
+        return;
+      }
+
+      if (row.encrypted) {
+        const cipherPayload = row.payload as { salt: string; iv: string; ciphertext: string };
+        const envelope: EncryptedPayload = {
           encrypted: true,
-          ...encrypted,
-          updatedAt: now,
+          salt: cipherPayload.salt,
+          iv: cipherPayload.iv,
+          ciphertext: cipherPayload.ciphertext,
+          updatedAt: row.updated_at,
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
         setIsEncrypted(true);
+        if (activePasscodeRef.current) {
+          try {
+            const plain = await decryptVaultJson(envelope, activePasscodeRef.current);
+            setData(normalizeVaultData(JSON.parse(plain) as Partial<VaultData>));
+            setIsLocked(false);
+          } catch {
+            activePasscodeRef.current = null;
+            setIsLocked(true);
+          }
+        } else {
+          setIsLocked(true);
+        }
+        setSyncStatus('synced');
+        setLastSyncedAt(row.updated_at);
       } else {
+        const normalized = normalizeVaultData(row.payload as Partial<VaultData>);
         const envelope: StoredVaultEnvelope = {
           encrypted: false,
-          data: nextData,
-          updatedAt: now,
+          data: normalized,
+          updatedAt: row.updated_at,
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+        setData(normalized);
         setIsEncrypted(false);
+        setIsLocked(false);
+        setSyncStatus('synced');
+        setLastSyncedAt(row.updated_at);
       }
-    } catch {
-      showToast('พื้นที่จัดเก็บบนเบราว์เซอร์เต็ม กรุณาลดขนาดไฟล์แนบหรือสำรองข้อมูล');
+    },
+    [pushEnvelopeToCloud]
+  );
+
+  // Listen to Supabase Auth session on mount
+  useEffect(() => {
+    if (!supabase) return;
+
+    let mounted = true;
+    supabase.auth
+      .getSession()
+      .then(async ({ data: sessionData }) => {
+        if (!mounted) return;
+        const supaUser = sessionData.session?.user;
+        if (supaUser) {
+          const mapped = mapSupabaseUser(supaUser);
+          authUserRef.current = mapped;
+          setAuthUser(mapped);
+          setLocalGuestMode(false);
+          await pullCloudVault(mapped);
+        } else {
+          authUserRef.current = null;
+          setAuthUser(null);
+          setSyncStatus('local');
+        }
+      })
+      .finally(() => {
+        if (mounted) setAuthLoading(false);
+      });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        authUserRef.current = null;
+        activePasscodeRef.current = null;
+        setAuthUser(null);
+        setSyncStatus('local');
+        setLastSyncedAt(null);
+        setSyncError(null);
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        const mapped = mapSupabaseUser(session.user);
+        const changedUser = authUserRef.current?.id !== mapped.id;
+        authUserRef.current = mapped;
+        setAuthUser(mapped);
+        setLocalGuestMode(false);
+        if (changedUser) {
+          void pullCloudVault(mapped);
+        }
+      }
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [pullCloudVault]);
+
+  // Auth methods
+  const signInWithUsername = useCallback(
+    async (username: string, password: string): Promise<AuthActionResult> => {
+      if (!supabase) {
+        return { ok: false, error: 'ยังไม่ได้ตั้งค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env' };
+      }
+      const email = usernameToSupabaseEmail(username);
+      const { data: res, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error || !res.user) {
+        return { ok: false, error: translateAuthError(error?.message || 'เข้าสู่ระบบไม่สำเร็จ') };
+      }
+      const mapped = mapSupabaseUser(res.user);
+      authUserRef.current = mapped;
+      setAuthUser(mapped);
+      setLocalGuestMode(false);
+      await pullCloudVault(mapped);
+      showToast(`ยินดีต้อนรับ ${mapped.username}`);
+      return { ok: true };
+    },
+    [pullCloudVault, showToast]
+  );
+
+  const signUpWithUsername = useCallback(
+    async (username: string, password: string, seedSample: boolean): Promise<AuthActionResult> => {
+      if (!supabase) {
+        return { ok: false, error: 'ยังไม่ได้ตั้งค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env' };
+      }
+      const cleanName = normalizeUsername(username);
+      const email = usernameToSupabaseEmail(cleanName);
+      pendingSeedOnFirstLoginRef.current = seedSample;
+
+      const { data: res, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { username: cleanName },
+        },
+      });
+
+      if (error) {
+        pendingSeedOnFirstLoginRef.current = null;
+        return { ok: false, error: translateAuthError(error.message) };
+      }
+
+      if (!res.session || !res.user) {
+        pendingSeedOnFirstLoginRef.current = null;
+        return {
+          ok: true,
+          notice:
+            'สร้างบัญชีเรียบร้อยแล้ว แต่โปรเจค Supabase ยังเปิด "Confirm email" อยู่ — แนะนำให้ปิด Confirm email ใน Supabase Dashboard -> Authentication -> Providers -> Email แล้วลองเข้าสู่ระบบด้วย Username นี้ได้เลยครับ',
+        };
+      }
+
+      const mapped = mapSupabaseUser(res.user);
+      authUserRef.current = mapped;
+      setAuthUser(mapped);
+      setLocalGuestMode(false);
+      await pullCloudVault(mapped);
+      showToast(`สมัครสมาชิกและสร้างคลังข้อมูลให้ ${mapped.username} เรียบร้อย`);
+      return { ok: true };
+    },
+    [pullCloudVault, showToast]
+  );
+
+  const requestPasswordReset = useCallback(
+    async (usernameOrEmail: string): Promise<AuthActionResult> => {
+      const cleaned = normalizeUsername(usernameOrEmail);
+      if (cleaned.includes('@') && supabase) {
+        const { error } = await supabase.auth.resetPasswordForEmail(cleaned, {
+          redirectTo: window.location.origin,
+        });
+        if (error) {
+          return { ok: false, error: translateAuthError(error.message) };
+        }
+        return {
+          ok: true,
+          notice: `ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมล ${cleaned} แล้ว (หากมีบัญชีนี้อยู่ในระบบ)`,
+        };
+      }
+      return {
+        ok: true,
+        notice: `รับคำขอรีเซ็ตรหัสผ่านของบัญชี "${cleaned}" ไว้แล้ว — หน้านี้เตรียมรอเชื่อมระบบกู้คืนรหัสผ่านที่คุณจะเลือกในขั้นตอนถัดไป (ระหว่างนี้สามารถรีเซ็ตรหัสได้โดยตรงที่ Supabase Dashboard -> Authentication -> Users)`,
+      };
+    },
+    []
+  );
+
+  const signOut = useCallback(async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
     }
+    authUserRef.current = null;
+    activePasscodeRef.current = null;
+    setAuthUser(null);
+    setLocalGuestMode(false);
+    setSyncStatus('local');
+    setLastSyncedAt(null);
+    setSyncError(null);
+    showToast('ออกจากระบบเรียบร้อยแล้ว');
   }, [showToast]);
 
+  const syncNow = useCallback(async () => {
+    if (!authUserRef.current || !supabase) {
+      showToast('ยังไม่ได้เข้าสู่ระบบ Cloud Sync');
+      return;
+    }
+    await pullCloudVault(authUserRef.current);
+    showToast('ซิงก์ข้อมูลล่าสุดกับ Supabase เรียบร้อยแล้ว');
+  }, [pullCloudVault, showToast]);
+
+  const enterLocalGuestMode = useCallback(() => {
+    setLocalGuestMode(true);
+  }, []);
+
+  const openAuthScreen = useCallback(() => {
+    setLocalGuestMode(false);
+  }, []);
+
+  // Auto-lock timer when Master Passcode encryption is active
   useEffect(() => {
     if (!isEncrypted || isLocked) return;
     const minutes = data.preferences.autoLockMinutes;
@@ -401,7 +772,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [mutateVault, showToast]
   );
 
-  // Subscriptions & Renewals
+  // Subscriptions
   const saveSubscription = useCallback(
     (entry: Omit<SubscriptionItem, 'id' | 'updatedAt'> & { id?: string }) => {
       const today = getTodayDateString();
@@ -468,11 +839,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           updatedTx = [newTx, ...prev.transactions];
         }
 
-        return {
-          ...prev,
-          subscriptions: updatedSubs,
-          transactions: updatedTx,
-        };
+        return { ...prev, subscriptions: updatedSubs, transactions: updatedTx };
       });
       showToast(
         alsoRecordExpense
@@ -527,7 +894,66 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [mutateVault]
   );
 
-  // Documents
+  // Documents + Supabase Private Storage
+  const uploadDocumentFile = useCallback(
+    async (file: File) => {
+      const user = authUserRef.current;
+      if (user && supabase) {
+        if (file.size > MAX_CLOUD_FILE_BYTES) {
+          showToast('ไฟล์มีขนาดเกิน 10 MB กรุณาย่อไฟล์หรือใช้ลิงก์ Cloud Drive แทน');
+          return null;
+        }
+        try {
+          const uploaded = await uploadDocumentToStorage(user.id, createId(), file);
+          if (uploaded) {
+            showToast('อัปโหลดไฟล์ขึ้น Supabase Private Storage เรียบร้อย');
+            return {
+              storagePath: uploaded.storagePath,
+              fileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              fileSize: file.size,
+            };
+          }
+        } catch {
+          showToast('อัปโหลดขึ้น Storage ไม่สำเร็จ จะเก็บแบบ Local แทน (กรุณาตรวจ bucket kura-documents)');
+        }
+      }
+
+      if (file.size > MAX_LOCAL_FILE_BYTES) {
+        showToast('โหมด Local รองรับไฟล์สูงสุด 2 MB (เข้าสู่ระบบ Supabase เพื่ออัปโหลดได้สูงสุด 10 MB)');
+        return null;
+      }
+
+      return new Promise<{
+        dataUrl: string;
+        fileName: string;
+        mimeType: string;
+        fileSize: number;
+      } | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          resolve({
+            dataUrl: typeof reader.result === 'string' ? reader.result : '',
+            fileName: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            fileSize: file.size,
+          });
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+    },
+    [showToast]
+  );
+
+  const resolveDocumentUrl = useCallback(async (doc: DocumentItem): Promise<string | null> => {
+    if (doc.dataUrl) return doc.dataUrl;
+    if (doc.storagePath && supabase) {
+      return getSignedDocumentUrl(doc.storagePath);
+    }
+    return doc.externalUrl || null;
+  }, []);
+
   const saveDocument = useCallback(
     (entry: Omit<DocumentItem, 'id' | 'updatedAt'> & { id?: string }) => {
       const today = getTodayDateString();
@@ -550,13 +976,17 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteDocument = useCallback(
     (id: string) => {
+      const target = data.documents.find((d) => d.id === id);
+      if (target?.storagePath) {
+        void deleteDocumentFromStorage(target.storagePath);
+      }
       mutateVault((prev) => ({
         ...prev,
         documents: prev.documents.filter((item) => item.id !== id),
       }));
       showToast('ลบเอกสารแล้ว');
     },
-    [mutateVault, showToast]
+    [data.documents, mutateVault, showToast]
   );
 
   // Notes
@@ -645,20 +1075,31 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
         setIsEncrypted(true);
         setIsLocked(false);
+        if (authUserRef.current && supabase) {
+          await pushEnvelopeToCloud(authUserRef.current, parsed);
+        }
         showToast('นำเข้าข้อมูลสำรองที่เข้ารหัสสำเร็จ');
         return 'unlocked';
       } else {
         const normalized = normalizeVaultData(parsed.data);
+        const nextEnv: StoredVaultEnvelope = {
+          encrypted: false,
+          data: normalized,
+          updatedAt: new Date().toISOString(),
+        };
         activePasscodeRef.current = null;
         setData(normalized);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, data: normalized }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextEnv));
         setIsEncrypted(false);
         setIsLocked(false);
+        if (authUserRef.current && supabase) {
+          await pushEnvelopeToCloud(authUserRef.current, nextEnv);
+        }
         showToast('นำเข้าข้อมูลสำรองสำเร็จ');
         return 'unlocked';
       }
     },
-    [showToast]
+    [pushEnvelopeToCloud, showToast]
   );
 
   const exportLedgerCsv = useCallback((): string => {
@@ -703,6 +1144,19 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isLocked,
       theme,
       toggleTheme,
+      authUser,
+      authLoading,
+      localGuestMode,
+      enterLocalGuestMode,
+      openAuthScreen,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      signInWithUsername,
+      signUpWithUsername,
+      requestPasswordReset,
+      signOut,
+      syncNow,
       initializeVault,
       unlockVault,
       lockVault,
@@ -728,6 +1182,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePinBookmark,
       saveDocument,
       deleteDocument,
+      uploadDocumentFile,
+      resolveDocumentUrl,
       saveNote,
       deleteNote,
       togglePinNote,
@@ -747,6 +1203,19 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isLocked,
       theme,
       toggleTheme,
+      authUser,
+      authLoading,
+      localGuestMode,
+      enterLocalGuestMode,
+      openAuthScreen,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      signInWithUsername,
+      signUpWithUsername,
+      requestPasswordReset,
+      signOut,
+      syncNow,
       initializeVault,
       unlockVault,
       lockVault,
@@ -772,6 +1241,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePinBookmark,
       saveDocument,
       deleteDocument,
+      uploadDocumentFile,
+      resolveDocumentUrl,
       saveNote,
       deleteNote,
       togglePinNote,

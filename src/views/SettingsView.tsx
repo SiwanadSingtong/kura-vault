@@ -1,19 +1,31 @@
 import {
-  CloudArrowUp,
+  ArrowsClockwise,
+  CloudCheck,
+  CloudWarning,
   DownloadSimple,
   LockKey,
   ShieldCheck,
+  SignIn,
+  SignOut,
   Trash,
   UploadSimple,
 } from '@phosphor-icons/react';
 import React, { useRef, useState } from 'react';
 import { useVault } from '../context/VaultContext';
 import { getTodayDateString } from '../lib/format';
+import { isSupabaseConfigured, SUPABASE_URL } from '../lib/supabase';
 
 export const SettingsView: React.FC = () => {
   const {
     data,
     isEncrypted,
+    authUser,
+    syncStatus,
+    syncError,
+    lastSyncedAt,
+    syncNow,
+    signOut,
+    openAuthScreen,
     enableOrChangePasscode,
     disablePasscode,
     lockVault,
@@ -94,21 +106,119 @@ export const SettingsView: React.FC = () => {
     <div className="space-y-6 animate-kura-enter max-w-3xl">
       <div>
         <p className="text-xs uppercase tracking-[0.12em] text-[var(--text-muted)] font-medium">
-          Security, Cloud Sync & Backup
+          Account, Cloud Sync & Security
         </p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">ตั้งค่า & สำรองข้อมูล</h1>
       </div>
 
-      {/* 1. Master Passcode & Encryption */}
+      {/* 1. Supabase Account & Cloud Sync */}
+      <section className="kura-card p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              {syncStatus === 'error' ? (
+                <CloudWarning size={18} weight="bold" className="text-[var(--pastel-rose-text)]" />
+              ) : (
+                <CloudCheck size={18} weight="bold" />
+              )}
+              <h2 className="text-base font-semibold">บัญชีผู้ใช้ & ซิงก์ข้อมูล Supabase</h2>
+            </div>
+            <p className="mt-1 text-xs font-mono-num text-[var(--text-muted)]">{SUPABASE_URL}</p>
+          </div>
+
+          <span
+            className={`kura-badge ${
+              authUser
+                ? syncStatus === 'error'
+                  ? 'kura-badge-danger'
+                  : 'kura-badge-positive'
+                : isSupabaseConfigured
+                ? 'kura-badge-info'
+                : 'kura-badge-warning'
+            }`}
+          >
+            {authUser
+              ? syncStatus === 'syncing'
+                ? 'กำลังซิงก์...'
+                : syncStatus === 'error'
+                ? 'ซิงก์ไม่สำเร็จ'
+                : 'ซิงก์ Cloud แล้ว'
+              : isSupabaseConfigured
+              ? 'ยังไม่เข้าสู่ระบบ'
+              : 'รอใส่ Anon Key'}
+          </span>
+        </div>
+
+        {authUser ? (
+          <div className="space-y-3">
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div>
+                <div className="text-[var(--text-secondary)]">กำลังใช้งานในชื่อบัญชี</div>
+                <div className="mt-0.5 text-sm font-semibold font-mono-num">
+                  @{authUser.username}
+                </div>
+              </div>
+              {lastSyncedAt && (
+                <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                  ซิงก์ล่าสุด: {new Date(lastSyncedAt).toLocaleString('th-TH')}
+                </div>
+              )}
+            </div>
+
+            {syncError && (
+              <div className="rounded-lg bg-[var(--pastel-rose-bg)] text-[var(--pastel-rose-text)] px-3.5 py-2.5 text-xs">
+                {syncError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                className="kura-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+              >
+                <ArrowsClockwise size={14} weight="bold" />
+                ซิงก์ข้อมูลล่าสุดตอนนี้
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="kura-btn-ghost px-3.5 py-2 text-xs inline-flex items-center gap-1.5 text-[var(--pastel-rose-text)]"
+              >
+                <SignOut size={14} weight="bold" />
+                ออกจากระบบ
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {isSupabaseConfigured
+                ? 'ขณะนี้คุณกำลังใช้งานในโหมด Local ชั่วคราว เข้าสู่ระบบหรือสมัครสมาชิกด้วย Username & Password เพื่อให้ข้อมูลซิงก์ข้ามคอมพิวเตอร์และมือถืออัตโนมัติ'
+                : 'โปรเจคผูก URL กับ Supabase เรียบร้อยแล้ว เพียงนำค่า VITE_SUPABASE_ANON_KEY มาใส่ในไฟล์ .env และรัน supabase/schema.sql เพื่อเปิดระบบล็อกอินและซิงก์ข้ามเครื่อง'}
+            </p>
+            <button
+              type="button"
+              onClick={openAuthScreen}
+              className="kura-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <SignIn size={14} weight="bold" />
+              ไปหน้าเข้าสู่ระบบ / สมัครสมาชิก
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 2. Master Passcode & Encryption */}
       <section className="kura-card p-5 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <LockKey size={18} weight="bold" />
-              <h2 className="text-base font-semibold">ความปลอดภัย & รหัสผ่านหลัก (AES-256-GCM)</h2>
+              <h2 className="text-base font-semibold">รหัสผ่านล็อกคลัง (AES-256-GCM E2EE)</h2>
             </div>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              เข้ารหัสข้อมูลทั้งหมดภายในเบราว์เซอร์ด้วย Web Crypto API (PBKDF2 120,000 รอบ) ข้อมูลลับจะถูกเข้ารหัสตั้งแต่ก่อนส่งออกหรือซิงก์
+              เพิ่มการเข้ารหัสอีกชั้นก่อนบันทึกและก่อนส่งขึ้น Supabase (PBKDF2 120,000 รอบ) แม้แต่ในฐานข้อมูลก็ไม่สามารถเปิดอ่านรหัสผ่านหรือบันทึกของคุณได้
             </p>
           </div>
           <span
@@ -117,14 +227,14 @@ export const SettingsView: React.FC = () => {
             }`}
           >
             <ShieldCheck size={13} weight="bold" />
-            {isEncrypted ? 'เข้ารหัสแล้ว' : 'ยังไม่ตั้งรหัส'}
+            {isEncrypted ? 'เข้ารหัสแล้ว' : 'ยังไม่ตั้งรหัสล็อก'}
           </span>
         </div>
 
         <form onSubmit={handleSavePasscode} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div>
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              {isEncrypted ? 'รหัสผ่านหลักใหม่ / PIN' : 'ตั้งรหัสผ่านหลัก / PIN'}
+              {isEncrypted ? 'รหัสล็อกคลังใหม่ / PIN' : 'ตั้งรหัสล็อกคลัง / PIN'}
             </label>
             <input
               type="password"
@@ -137,7 +247,7 @@ export const SettingsView: React.FC = () => {
 
           <div>
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              ยืนยันรหัสผ่านอีกครั้ง
+              ยืนยันรหัสอีกครั้ง
             </label>
             <input
               type="password"
@@ -154,7 +264,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="sm:col-span-2 flex flex-wrap items-center gap-2 pt-1">
             <button type="submit" className="kura-btn-primary px-4 py-2 text-xs">
-              {isEncrypted ? 'เปลี่ยนรหัสผ่านหลัก' : 'เปิดใช้งานการเข้ารหัส'}
+              {isEncrypted ? 'เปลี่ยนรหัสล็อกคลัง' : 'เปิดใช้งานการเข้ารหัส AES-256'}
             </button>
 
             {isEncrypted && (
@@ -200,27 +310,12 @@ export const SettingsView: React.FC = () => {
         )}
       </section>
 
-      {/* 2. Supabase Cloud Sync (Phase 2 Readiness) */}
-      <section className="kura-card p-5 sm:p-6 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <CloudArrowUp size={18} weight="bold" />
-            <h2 className="text-base font-semibold">ซิงก์ข้อมูลข้ามเครื่อง (Supabase Cloud Sync)</h2>
-          </div>
-          <span className="kura-badge kura-badge-info">พร้อมเชื่อมต่อในเฟส 2</span>
-        </div>
-
-        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-          ขณะนี้ KURA ทำงานในโหมด <strong>Local-First</strong> เพื่อให้คุณทดสอบปรับหน้าตาและโครงสร้างข้อมูลบนเว็บได้เต็มที่ก่อน เมื่อพอใจกับ UI และฟีเจอร์ทั้งหมดแล้ว เราสามารถเชื่อม Supabase Auth + PostgreSQL (RLS) และ Private Storage เพื่อให้ข้อมูลและไฟล์เอกสารซิงก์ระหว่างคอมพิวเตอร์กับมือถืออัตโนมัติได้เลย
-        </p>
-      </section>
-
       {/* 3. Backup & Restore */}
       <section className="kura-card p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-semibold">สำรองและกู้คืนข้อมูล (JSON Backup)</h2>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            ส่งออกข้อมูลทั้งหมดเป็นไฟล์เดียวเพื่อเก็บสำรองส่วนตัว หรือนำเข้าบนเครื่องอื่น (หากตั้งรหัสผ่านไว้ ไฟล์สำรองจะถูกเข้ารหัสด้วย)
+            ส่งออกข้อมูลทั้งหมดเป็นไฟล์เดียวเพื่อเก็บสำรองส่วนตัว หรือนำเข้ากู้คืนได้ทุกเมื่อ
           </p>
         </div>
 
@@ -257,7 +352,7 @@ export const SettingsView: React.FC = () => {
             className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4 space-y-3"
           >
             <div className="text-xs font-medium">
-              ไฟล์สำรองนี้ถูกเข้ารหัสไว้ กรุณากรอกรหัสผ่านของไฟล์เพื่อถอดรหัสและนำเข้าข้อมูล
+              ไฟล์สำรองนี้ถูกเข้ารหัสไว้ กรุณากรอกรหัสล็อกคลังของไฟล์เพื่อถอดรหัสและนำเข้าข้อมูล
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -304,7 +399,7 @@ export const SettingsView: React.FC = () => {
         ) : (
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--pastel-rose-bg)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <span className="text-xs text-[var(--pastel-rose-text)] font-medium">
-              ยืนยันการล้างข้อมูลทุกหมวดหมู่ในเครื่องทั้งหมด?
+              ยืนยันการล้างข้อมูลทุกหมวดหมู่ทั้งหมด?
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -320,7 +415,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setConfirmClear(false)}
-                className="kura-btn-secondary px-3 py-1.5 text-xs"
+                className="kura-btn-secondary px-3.5 py-1.5 text-xs"
               >
                 ยกเลิก
               </button>
