@@ -20,6 +20,7 @@ import {
   supabase,
   uploadDocumentToStorage,
   usernameToSupabaseEmail,
+  validateSignupUsername,
 } from '../lib/supabase';
 import type {
   AssetItem,
@@ -96,6 +97,9 @@ function mapSupabaseUser(user: User): AuthUserInfo {
 
 function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
+  if (lower.includes('invalid api key')) {
+    return 'API Key ในไฟล์ .env ไม่ถูกต้อง (ต้องใช้ Publishable key ที่ขึ้นต้นด้วย sb_publishable_... หรือ anon key ที่ขึ้นต้นด้วย eyJ... จากหน้า Project Settings -> API Keys ไม่ใช่รหัสผ่าน Database)';
+  }
   if (lower.includes('invalid login credentials')) {
     return 'Username หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
   }
@@ -450,6 +454,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (username: string, password: string, seedSample: boolean): Promise<AuthActionResult> => {
       if (!supabase) {
         return { ok: false, error: 'ยังไม่ได้ตั้งค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env' };
+      }
+      const check = validateSignupUsername(username);
+      if (!check.ok) {
+        return { ok: false, error: check.error };
       }
       const cleanName = normalizeUsername(username);
       const email = usernameToSupabaseEmail(cleanName);

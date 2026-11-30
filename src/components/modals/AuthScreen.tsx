@@ -13,7 +13,12 @@ import {
 } from '@phosphor-icons/react';
 import React, { useState } from 'react';
 import { useVault } from '../../context/VaultContext';
-import { isSupabaseConfigured, isValidUsernameOrEmail, SUPABASE_URL } from '../../lib/supabase';
+import {
+  isSupabaseConfigured,
+  isSupabaseKeyMalformed,
+  SUPABASE_URL,
+  validateSignupUsername,
+} from '../../lib/supabase';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 
@@ -35,11 +40,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [signupSubmitted, setSignupSubmitted] = useState(false);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setErrorMsg('');
     setInfoMsg('');
+    setSignupSubmitted(false);
     setPassword('');
     setConfirmPassword('');
   };
@@ -56,7 +63,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
 
     if (!isSupabaseConfigured) {
       setErrorMsg(
-        'ยังไม่ได้ใส่ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนเข้าสู่ระบบจริง'
+        isSupabaseKeyMalformed
+          ? 'ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ไม่ใช่ API Key ของ Supabase (ดูเหมือนจะเป็นรหัสผ่าน Database) กรุณาใช้ Publishable key (ขึ้นต้นด้วย sb_publishable_...) หรือ anon public key (ขึ้นต้นด้วย eyJ...) จาก Supabase -> Project Settings -> API Keys แล้วรีสตาร์ท npm run dev'
+          : 'ยังไม่ได้ใส่ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนเข้าสู่ระบบจริง'
       );
       return;
     }
@@ -70,20 +79,46 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     }
   };
 
+  const signupUsernameCheck = validateSignupUsername(username);
+  const showUsernameInlineError =
+    mode === 'signup' && (signupSubmitted || username.trim().length > 0) && !signupUsernameCheck.ok;
+  const signupUsernameError = showUsernameInlineError ? signupUsernameCheck.error : '';
+
+  const showPasswordInlineError =
+    mode === 'signup' && (signupSubmitted || password.length > 0) && password.length < 6;
+  const signupPasswordError = showPasswordInlineError
+    ? password.length === 0
+      ? 'กรุณาระบุรหัสผ่าน'
+      : 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร'
+    : '';
+
+  const showConfirmInlineError =
+    mode === 'signup' &&
+    (signupSubmitted || confirmPassword.length > 0) &&
+    (confirmPassword.length === 0 || password !== confirmPassword);
+  const signupConfirmError = showConfirmInlineError
+    ? confirmPassword.length === 0
+      ? 'กรุณายืนยันรหัสผ่านอีกครั้ง'
+      : 'รหัสผ่านทั้งสองช่องไม่ตรงกัน'
+    : '';
+
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSignupSubmitted(true);
     setErrorMsg('');
     setInfoMsg('');
 
-    if (!isValidUsernameOrEmail(username)) {
-      setErrorMsg(
-        'Username ควรเป็นภาษาอังกฤษ ตัวเลข จุด (.) ขีดล่าง (_) หรือขีดกลาง (-) ความยาว 3-32 ตัวอักษร'
-      );
+    if (!signupUsernameCheck.ok) {
+      setErrorMsg(signupUsernameCheck.error || 'กรุณาตรวจสอบ Username ที่ระบุ');
       return;
     }
 
     if (password.length < 6) {
-      setErrorMsg('รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+      setErrorMsg(
+        password.length === 0
+          ? 'กรุณาระบุรหัสผ่าน'
+          : 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร'
+      );
       return;
     }
 
@@ -94,7 +129,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
 
     if (!isSupabaseConfigured) {
       setErrorMsg(
-        'ยังไม่ได้ใส่ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนสมัครสมาชิกจริง'
+        isSupabaseKeyMalformed
+          ? 'ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ไม่ใช่ API Key ของ Supabase (ดูเหมือนจะเป็นรหัสผ่าน Database) กรุณาใช้ Publishable key (ขึ้นต้นด้วย sb_publishable_...) หรือ anon public key (ขึ้นต้นด้วย eyJ...) จาก Supabase -> Project Settings -> API Keys แล้วรีสตาร์ท npm run dev'
+          : 'ยังไม่ได้ใส่ค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env ของโปรเจค กรุณานำคีย์จาก Supabase Dashboard มาใส่ก่อนสมัครสมาชิกจริง'
       );
       return;
     }
@@ -137,9 +174,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
   const projectHost = SUPABASE_URL.replace(/^https?:\/\//, '');
 
   return (
-    <div className="min-h-[100dvh] flex flex-col justify-between bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 py-6 sm:py-10 pt-safe pb-safe">
+    <div className="min-h-[100dvh] flex flex-col justify-between bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-6 pb-8 pt-[calc(1.75rem+env(safe-area-inset-top,0px))] sm:pt-[calc(2.75rem+env(safe-area-inset-top,0px))]">
       {/* Top Bar */}
-      <header className="mx-auto w-full max-w-5xl flex items-center justify-between">
+      <header className="mx-auto w-full max-w-5xl flex items-center justify-between py-1">
         <div className="flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-[7px] bg-[var(--text-primary)] text-[var(--text-inverse)] flex items-center justify-center font-editorial text-lg leading-none">
             K
@@ -226,7 +263,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
                   {mode === 'login'
                     ? 'กรอก Username และรหัสผ่านเพื่อเข้าถึงข้อมูลและซิงก์ข้ามอุปกรณ์'
-                    : 'ตั้ง Username และรหัสผ่านตามใจคุณ เพื่อเริ่มเก็บข้อมูลส่วนตัวบน Cloud'}
+                    : 'ตั้ง Username และรหัสผ่าน เพื่อเริ่มเก็บข้อมูลส่วนตัวบน Cloud'}
                 </p>
               </div>
             </div>
@@ -344,13 +381,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
 
           {/* SIGNUP FORM */}
           {mode === 'signup' && (
-            <form onSubmit={handleSignupSubmit} className="space-y-4">
+            <form onSubmit={handleSignupSubmit} noValidate className="space-y-4">
               <div>
                 <label
                   htmlFor="kura-signup-user"
                   className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
                 >
-                  ตั้ง Username (ตามใจผู้ใช้)
+                  ตั้ง Username
                 </label>
                 <input
                   id="kura-signup-user"
@@ -363,11 +400,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="เช่น samurai, myvault01"
-                  className="kura-input font-mono-num"
+                  className={`kura-input font-mono-num ${
+                    signupUsernameError ? '!border-[var(--pastel-rose-text)]' : ''
+                  }`}
                 />
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  ใช้ภาษาอังกฤษ ตัวเลข จุด (.) หรือขีดล่าง (_) อย่างน้อย 3 ตัวอักษร
-                </p>
+                {signupUsernameError ? (
+                  <p className="mt-1.5 text-[11.5px] text-[var(--pastel-rose-text)]">
+                    {signupUsernameError}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    ใช้ภาษาอังกฤษ ตัวเลข จุด (.) หรือขีดล่าง (_) อย่างน้อย 3 ตัวอักษร
+                  </p>
+                )}
               </div>
 
               <div>
@@ -387,7 +432,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="ตั้งรหัสผ่านของคุณ"
-                    className="kura-input pr-10 font-mono-num"
+                    className={`kura-input pr-10 font-mono-num ${
+                      signupPasswordError ? '!border-[var(--pastel-rose-text)]' : ''
+                    }`}
                   />
                   <button
                     type="button"
@@ -402,6 +449,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                     )}
                   </button>
                 </div>
+                {signupPasswordError && (
+                  <p className="mt-1.5 text-[11.5px] text-[var(--pastel-rose-text)]">
+                    {signupPasswordError}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -420,8 +472,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="กรอกรหัสผ่านซ้ำอีกครั้ง"
-                  className="kura-input font-mono-num"
+                  className={`kura-input font-mono-num ${
+                    signupConfirmError ? '!border-[var(--pastel-rose-text)]' : ''
+                  }`}
                 />
+                {signupConfirmError && (
+                  <p className="mt-1.5 text-[11.5px] text-[var(--pastel-rose-text)]">
+                    {signupConfirmError}
+                  </p>
+                )}
               </div>
 
               <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
