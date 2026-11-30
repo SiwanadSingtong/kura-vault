@@ -100,6 +100,9 @@ function translateAuthError(message: string): string {
   if (lower.includes('invalid api key')) {
     return 'API Key ในไฟล์ .env ไม่ถูกต้อง (ต้องใช้ Publishable key ที่ขึ้นต้นด้วย sb_publishable_... หรือ anon key ที่ขึ้นต้นด้วย eyJ... จากหน้า Project Settings -> API Keys ไม่ใช่รหัสผ่าน Database)';
   }
+  if (lower.includes('email_address_invalid') || lower.includes('is invalid')) {
+    return 'Supabase ปฏิเสธรูปแบบอีเมลจำลองของ Username นี้ (เนื่องจากไม่มี MX Record) แนะนำให้สมัครด้วยอีเมลจริง หรือสร้างผู้ใช้ใน Supabase Dashboard -> Authentication -> Users';
+  }
   if (lower.includes('invalid login credentials')) {
     return 'Username หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
   }
