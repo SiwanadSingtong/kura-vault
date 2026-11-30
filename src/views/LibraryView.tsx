@@ -17,6 +17,7 @@ import {
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable } from '../components/data-display/DataTable';
+import { DatePicker } from '../components/ui/DatePicker';
 import { Modal } from '../components/ui/Modal';
 import { SearchInput } from '../components/ui/SearchInput';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
@@ -1360,11 +1361,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                 วันหมดอายุ / วันหมดประกัน (ถ้ามี)
               </label>
-              <input
-                type="date"
+              <DatePicker
                 value={docExpiryDate}
-                onChange={(e) => setDocExpiryDate(e.target.value)}
-                className="kura-input font-mono-num"
+                onChange={setDocExpiryDate}
+                allowClear
+                placeholder="เลือกวันหมดอายุ"
               />
             </div>
 

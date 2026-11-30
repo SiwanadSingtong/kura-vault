@@ -10,6 +10,7 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DatePicker } from '../components/ui/DatePicker';
 import { Modal } from '../components/ui/Modal';
 import { useVault } from '../context/VaultContext';
 import {
@@ -442,11 +443,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </select>
           )}
 
-          <input
-            type="date"
+          <DatePicker
             value={quickDate}
-            onChange={(e) => setQuickDate(e.target.value)}
-            className="kura-input w-36 font-mono-num text-xs bg-[var(--bg-surface)]"
+            onChange={setQuickDate}
+            className="w-36 shrink-0"
+            ariaLabel="วันที่บันทึกรายการ"
           />
 
           <button
@@ -803,12 +804,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                 วันที่ *
               </label>
-              <input
-                type="date"
-                required
+              <DatePicker
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="kura-input font-mono-num"
+                onChange={setDate}
+                placeholder="เลือกวันที่"
               />
             </div>
           </div>

@@ -1,5 +1,7 @@
 import {
   CalendarCheck,
+  CaretLeft,
+  CaretRight,
   CheckCircle,
   PencilSimple,
   Plus,
@@ -7,6 +9,7 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { DatePicker } from '../components/ui/DatePicker';
 import { Modal } from '../components/ui/Modal';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { useVault } from '../context/VaultContext';
@@ -15,6 +18,8 @@ import {
   formatCurrency,
   formatDueCountdown,
   formatThaiDate,
+  formatThaiMonthYear,
+  getCurrentYearMonth,
   getDaysUntil,
   getMonthlyEquivalent,
   getTodayDateString,
@@ -35,6 +40,53 @@ interface SubscriptionsViewProps {
   onConsumedAutoOpen?: () => void;
 }
 
+function shiftYearMonth(ym: string, deltaMonths: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + deltaMonths, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function nextDateForDayOfMonth(day: number): string {
+  const safeDay = Math.min(31, Math.max(1, day));
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth();
+  const maxDaysThisMonth = new Date(year, month + 1, 0).getDate();
+  const targetDayThisMonth = Math.min(safeDay, maxDaysThisMonth);
+
+  if (now.getDate() > targetDayThisMonth) {
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
+    }
+  }
+  const maxDaysTarget = new Date(year, month + 1, 0).getDate();
+  const finalDay = Math.min(safeDay, maxDaysTarget);
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(finalDay).padStart(2, '0')}`;
+}
+
+function doesItemFallInMonth(item: SubscriptionItem, targetYm: string): boolean {
+  if (!item.active || !item.nextDueDate) return false;
+  const dueYm = item.nextDueDate.slice(0, 7);
+  if (item.billingCycle === 'once') {
+    return dueYm === targetYm;
+  }
+  const [ty, tm] = targetYm.split('-').map(Number);
+  const [dy, dm] = dueYm.split('-').map(Number);
+  const diffMonths = (ty - dy) * 12 + (tm - dm);
+  if (item.billingCycle === 'monthly') {
+    return diffMonths >= 0 || targetYm === getCurrentYearMonth();
+  }
+  if (item.billingCycle === 'quarterly') {
+    return diffMonths >= 0 && diffMonths % 3 === 0;
+  }
+  if (item.billingCycle === 'yearly') {
+    return ty >= dy && tm === dm;
+  }
+  return false;
+}
+
 export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   autoOpenNew,
   onConsumedAutoOpen,
@@ -43,9 +95,10 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     useVault();
 
   const [viewMode, setViewMode] = useState<ViewMode>('table');
-  const [filter, setFilter] = useState<'all' | 'due_soon' | 'monthly' | 'yearly' | 'inactive'>(
-    'all'
-  );
+  const [forecastYm, setForecastYm] = useState<string>(() => getCurrentYearMonth());
+  const [filter, setFilter] = useState<
+    'all' | 'forecast_month' | 'due_soon' | 'monthly' | 'once' | 'inactive'
+  >('all');
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState<boolean>(() => Boolean(autoOpenNew));
@@ -54,6 +107,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   const [category, setCategory] = useState<SubscriptionCategory>('streaming');
   const [amount, setAmount] = useState('');
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
+  const [monthlyDay, setMonthlyDay] = useState<number>(() => new Date().getDate());
   const [nextDueDate, setNextDueDate] = useState(() => getTodayDateString());
   const [reminderDaysBefore, setReminderDaysBefore] = useState('7');
   const [autoPay, setAutoPay] = useState(false);
@@ -76,6 +130,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     setCategory('streaming');
     setAmount('');
     setBillingCycle('monthly');
+    const todayDay = new Date().getDate();
+    setMonthlyDay(todayDay);
     setNextDueDate(getTodayDateString());
     setReminderDaysBefore('7');
     setAutoPay(false);
@@ -94,6 +150,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     setCategory(item.category);
     setAmount(String(item.amount));
     setBillingCycle(item.billingCycle);
+    const parsedDay = Number(item.nextDueDate.split('-')[2]) || 1;
+    setMonthlyDay(parsedDay);
     setNextDueDate(item.nextDueDate);
     setReminderDaysBefore(String(item.reminderDaysBefore));
     setAutoPay(Boolean(item.autoPay));
@@ -161,6 +219,20 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     };
   }, [data.subscriptions]);
 
+  const forecastStats = useMemo(() => {
+    const itemsInMonth = data.subscriptions.filter((s) => doesItemFallInMonth(s, forecastYm));
+    const total = itemsInMonth.reduce((sum, s) => sum + s.amount, 0);
+    const onceTotal = itemsInMonth
+      .filter((s) => s.billingCycle === 'once')
+      .reduce((sum, s) => sum + s.amount, 0);
+    return {
+      count: itemsInMonth.length,
+      total,
+      onceTotal,
+      recurringTotal: total - onceTotal,
+    };
+  }, [data.subscriptions, forecastYm]);
+
   const filteredItems = useMemo(() => {
     return [...data.subscriptions]
       .sort((a, b) => {
@@ -170,15 +242,18 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
       .filter((item) => {
         if (filter === 'inactive') return !item.active;
         if (!item.active) return false;
+        if (filter === 'forecast_month') {
+          return doesItemFallInMonth(item, forecastYm);
+        }
         if (filter === 'due_soon') {
           const days = getDaysUntil(item.nextDueDate);
           return days <= Math.max(item.reminderDaysBefore, 14);
         }
         if (filter === 'monthly') return item.billingCycle === 'monthly';
-        if (filter === 'yearly') return item.billingCycle === 'yearly';
+        if (filter === 'once') return item.billingCycle === 'once';
         return true;
       });
-  }, [data.subscriptions, filter]);
+  }, [data.subscriptions, filter, forecastYm]);
 
   return (
     <div className="space-y-5 animate-kura-enter">
@@ -209,8 +284,49 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
         </div>
       </div>
 
-      {/* Summary Strip */}
+      {/* Summary Strip + Monthly Planned Expense Forecast */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="kura-card p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--text-secondary)]">
+              รวมรายจ่ายล่วงหน้า
+            </span>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setForecastYm((prev) => shiftYearMonth(prev, -1))}
+                aria-label="เดือนก่อนหน้า"
+                className="kura-btn-ghost p-1"
+              >
+                <CaretLeft size={13} weight="bold" />
+              </button>
+              <span className="text-[11px] font-semibold whitespace-nowrap">
+                {formatThaiMonthYear(forecastYm)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setForecastYm((prev) => shiftYearMonth(prev, 1))}
+                aria-label="เดือนถัดไป"
+                className="kura-btn-ghost p-1"
+              >
+                <CaretRight size={13} weight="bold" />
+              </button>
+            </div>
+          </div>
+          <div className="mt-1 flex items-baseline gap-2.5">
+            <span className="text-2xl font-semibold font-mono-num">
+              {formatCurrency(forecastStats.total)}
+            </span>
+            <span className="kura-badge kura-badge-info font-mono-num">
+              {forecastStats.count} รายการ
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--text-muted)] font-mono-num">
+            บิลประจำ {formatCurrency(forecastStats.recurringTotal)} · ตั้งครั้งเดียว{' '}
+            {formatCurrency(forecastStats.onceTotal)}
+          </p>
+        </div>
+
         <div className="kura-card p-4 sm:p-5">
           <div className="text-xs text-[var(--text-secondary)]">
             ใกล้ครบกำหนด (ภายใน 14 วัน / รอบเตือน)
@@ -239,18 +355,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
             <span className="text-xs font-normal text-[var(--text-muted)]"> /เดือน</span>
           </div>
           <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-            เฉลี่ยจากรายการรายเดือน + รายปี (ไม่รวมยอดบัตรเครดิต)
-          </p>
-        </div>
-
-        <div className="kura-card p-4 sm:p-5">
-          <div className="text-xs text-[var(--text-secondary)]">ประมาณการค่าบริการทั้งปี</div>
-          <div className="mt-1 text-2xl font-semibold font-mono-num">
-            {formatCurrency(Math.round(stats.yearlyTotal))}
-            <span className="text-xs font-normal text-[var(--text-muted)]"> /ปี</span>
-          </div>
-          <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-            ใช้งานอยู่ทั้งหมด {stats.activeCount} รายการ
+            ประมาณการทั้งปี {formatCurrency(Math.round(stats.yearlyTotal))} · {stats.activeCount} รายการ
           </p>
         </div>
       </div>
@@ -259,10 +364,14 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {(
           [
-            { id: 'all', label: `กำลังติดตาม (${stats.activeCount})` },
+            { id: 'all', label: `ทั้งหมด (${stats.activeCount})` },
+            {
+              id: 'forecast_month',
+              label: `จ่ายเดือน${formatThaiMonthYear(forecastYm)} (${forecastStats.count})`,
+            },
             { id: 'due_soon', label: `ใกล้ครบกำหนด (${stats.dueSoonCount})` },
             { id: 'monthly', label: 'รายเดือน' },
-            { id: 'yearly', label: 'รายปี' },
+            { id: 'once', label: 'ตั้งครั้งเดียว' },
             { id: 'inactive', label: 'ปิด/จบแล้ว' },
           ] as const
         ).map((tab) => (
@@ -622,7 +731,13 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
               </label>
               <select
                 value={billingCycle}
-                onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
+                onChange={(e) => {
+                  const next = e.target.value as BillingCycle;
+                  setBillingCycle(next);
+                  if (next === 'monthly') {
+                    setNextDueDate(nextDateForDayOfMonth(monthlyDay));
+                  }
+                }}
                 className="kura-input"
               >
                 {(Object.keys(BILLING_CYCLE_META) as BillingCycle[]).map((cyc) => (
@@ -633,18 +748,39 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                วันครบกำหนดถัดไป *
-              </label>
-              <input
-                type="date"
-                required
-                value={nextDueDate}
-                onChange={(e) => setNextDueDate(e.target.value)}
-                className="kura-input font-mono-num"
-              />
-            </div>
+            {billingCycle === 'monthly' ? (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ทุกวันที่ ... ของเดือน *
+                </label>
+                <select
+                  value={monthlyDay}
+                  onChange={(e) => {
+                    const day = Number(e.target.value);
+                    setMonthlyDay(day);
+                    setNextDueDate(nextDateForDayOfMonth(day));
+                  }}
+                  className="kura-input font-mono-num"
+                >
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>
+                      ทุกวันที่ {d} ของเดือน
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  {billingCycle === 'once' ? 'วันที่จ่ายล่วงหน้า *' : 'วันครบกำหนดถัดไป *'}
+                </label>
+                <DatePicker
+                  value={nextDueDate}
+                  onChange={setNextDueDate}
+                  placeholder="เลือกวันครบกำหนด"
+                />
+              </div>
+            )}
           </div>
 
           {data.cards.length > 0 && (
