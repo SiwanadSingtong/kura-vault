@@ -1,12 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export const SUPABASE_URL =
-  (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
   'https://rkpbhxsftkwogyqwcvtj.supabase.co';
 
-const SUPABASE_ANON_KEY = (
-  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || ''
-).trim();
+const SUPABASE_ANON_KEY = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
 
 export function isValidSupabaseKeyFormat(key: string): boolean {
   return key.startsWith('sb_publishable_') || (key.startsWith('eyJ') && key.length > 80);

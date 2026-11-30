@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { AuthScreen } from './components/modals/AuthScreen';
