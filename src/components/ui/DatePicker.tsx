@@ -110,7 +110,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       </div>
 
       {open && (
-        <div className="absolute left-0 z-50 mt-1.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 shadow-[0_8px_24px_rgba(0,0,0,0.12)] animate-kura-enter">
+        <div className="absolute left-0 z-50 mt-1.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.16)] animate-kura-enter">
           <DayPicker
             mode="single"
             selected={selectedDate}
@@ -120,21 +120,21 @@ export const DatePicker: React.FC<DatePickerProps> = ({
             className="kura-rdp"
             showOutsideDays
           />
-          <div className="mt-2 pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between text-[11px]">
+          <div className="mt-2.5 pt-2.5 border-t border-[var(--border-hairline)] flex items-center justify-between text-[11px]">
             <button
               type="button"
               onClick={() => {
                 onChange(format(new Date(), 'yyyy-MM-dd'));
                 setOpen(false);
               }}
-              className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium"
+              className="kura-badge kura-badge-info cursor-pointer hover:opacity-90"
             >
               เลือกวันนี้
             </button>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="kura-btn-ghost px-2 py-0.5 text-[11px]"
             >
               ปิด
             </button>
