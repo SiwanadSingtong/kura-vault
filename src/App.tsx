@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { SWRConfig } from 'swr';
+import { RoleGuard } from './components/auth/RoleGuard';
 import { AppShell } from './components/layout/AppShell';
 import { AuthScreen } from './components/modals/AuthScreen';
 import { LockScreen } from './components/modals/LockScreen';
@@ -109,44 +110,46 @@ const VaultWorkspace: React.FC = () => {
         onSelectTab={(tab) => handleNavigate(tab, false)}
         onOpenSearch={() => setSearchOpen(true)}
       >
-        {activeTab === 'overview' && <OverviewView onNavigate={handleNavigate} />}
-        {activeTab === 'passwords' && (
-          <PasswordsView
-            autoOpenNew={autoOpenNewForTab === 'passwords'}
-            onConsumedAutoOpen={clearAutoOpen}
-          />
-        )}
-        {activeTab === 'assets' && (
-          <AssetsView
-            autoOpenNew={autoOpenNewForTab === 'assets'}
-            onConsumedAutoOpen={clearAutoOpen}
-          />
-        )}
-        {activeTab === 'ledger' && (
-          <LedgerView
-            autoOpenNew={autoOpenNewForTab === 'ledger'}
-            onConsumedAutoOpen={clearAutoOpen}
-          />
-        )}
-        {activeTab === 'cards' && (
-          <CardsView
-            autoOpenNew={autoOpenNewForTab === 'cards'}
-            onConsumedAutoOpen={clearAutoOpen}
-          />
-        )}
-        {activeTab === 'subscriptions' && (
-          <SubscriptionsView
-            autoOpenNew={autoOpenNewForTab === 'subscriptions'}
-            onConsumedAutoOpen={clearAutoOpen}
-          />
-        )}
-        {activeTab === 'library' && (
-          <LibraryView
-            autoOpenNew={autoOpenNewForTab === 'library'}
-            onConsumedAutoOpen={clearAutoOpen}
-          />
-        )}
-        {activeTab === 'settings' && <SettingsView />}
+        <RoleGuard tab={activeTab} showDeniedPage>
+          {activeTab === 'overview' && <OverviewView onNavigate={handleNavigate} />}
+          {activeTab === 'passwords' && (
+            <PasswordsView
+              autoOpenNew={autoOpenNewForTab === 'passwords'}
+              onConsumedAutoOpen={clearAutoOpen}
+            />
+          )}
+          {activeTab === 'assets' && (
+            <AssetsView
+              autoOpenNew={autoOpenNewForTab === 'assets'}
+              onConsumedAutoOpen={clearAutoOpen}
+            />
+          )}
+          {activeTab === 'ledger' && (
+            <LedgerView
+              autoOpenNew={autoOpenNewForTab === 'ledger'}
+              onConsumedAutoOpen={clearAutoOpen}
+            />
+          )}
+          {activeTab === 'cards' && (
+            <CardsView
+              autoOpenNew={autoOpenNewForTab === 'cards'}
+              onConsumedAutoOpen={clearAutoOpen}
+            />
+          )}
+          {activeTab === 'subscriptions' && (
+            <SubscriptionsView
+              autoOpenNew={autoOpenNewForTab === 'subscriptions'}
+              onConsumedAutoOpen={clearAutoOpen}
+            />
+          )}
+          {activeTab === 'library' && (
+            <LibraryView
+              autoOpenNew={autoOpenNewForTab === 'library'}
+              onConsumedAutoOpen={clearAutoOpen}
+            />
+          )}
+          {activeTab === 'settings' && <SettingsView />}
+        </RoleGuard>
       </AppShell>
 
       <QuickCommandModal
