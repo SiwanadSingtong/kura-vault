@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#141413"/>
+  <rect x="44" y="44" width="424" height="424" rx="80" stroke="#2E2E2B" stroke-width="6"/>
+  <!-- Minimalist geometric vault mark 'K' -->
+  <path d="M172 140H212V244L308 140H358L254 252L364 372H312L212 262V372H172V140Z" fill="#F7F6F3"/>
+  <circle cx="352" cy="156" r="14" fill="#86C98B"/>
+</svg>

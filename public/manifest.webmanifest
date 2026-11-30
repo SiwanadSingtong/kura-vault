@@ -1,0 +1,44 @@
+{
+  "name": "KURA — Personal Life Vault",
+  "short_name": "KURA",
+  "description": "คลังข้อมูลส่วนตัวแบบมินิมอล เก็บรหัสผ่าน รายการทรัพย์สิน รายรับ-รายจ่าย และบันทึกสำคัญในที่เดียว",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F7F6F3",
+  "theme_color": "#F7F6F3",
+  "categories": ["finance", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/kura-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
