@@ -236,25 +236,27 @@ html.dark .kura-btn-primary kbd {
   background-color: var(--bg-active);
 }
 
-.kura-input {
-  width: 100%;
-  background-color: var(--bg-subtle);
-  color: var(--text-primary);
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
-  padding: 0.55rem 0.75rem;
-  font-size: 0.9375rem;
-  transition: border-color 150ms ease, background-color 150ms ease;
-  outline: none;
-}
+@layer components {
+  .kura-input {
+    width: 100%;
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.9375rem;
+    transition: border-color 150ms ease, background-color 150ms ease;
+    outline: none;
+  }
 
-.kura-input:focus {
-  border-color: var(--text-primary);
-  background-color: var(--bg-surface);
-}
+  .kura-input:focus {
+    border-color: var(--text-primary);
+    background-color: var(--bg-surface);
+  }
 
-.kura-input::placeholder {
-  color: var(--text-muted);
+  .kura-input::placeholder {
+    color: var(--text-muted);
+  }
 }
 
 .kura-kbd {

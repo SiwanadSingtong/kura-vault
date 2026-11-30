@@ -8,7 +8,6 @@ import {
   FilePdf,
   FileText,
   FolderOpen,
-  MagnifyingGlass,
   NoteBlank,
   PencilSimple,
   Plus,
@@ -18,6 +17,7 @@ import {
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../components/ui/Modal';
+import { SearchInput } from '../components/ui/SearchInput';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { useVault } from '../context/VaultContext';
 import {
@@ -31,6 +31,7 @@ import {
   NOTE_CATEGORY_META,
 } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
+import { useVaultSearch } from '../lib/useVaultSearch';
 import type {
   BookmarkCategory,
   BookmarkItem,
@@ -284,46 +285,45 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     setNoteModalOpen(false);
   };
 
-  // Filtered lists
-  const q = search.trim().toLowerCase();
+  // Backend SWR debounced search for active sub-tab
+  const { items: searchedBookmarks, isLoading: loadingBookmarks } = useVaultSearch<BookmarkItem>({
+    scope: 'bookmarks',
+    query: subTab === 'bookmarks' ? search : '',
+    debounceMs: 300,
+  });
+
+  const { items: searchedDocuments, isLoading: loadingDocuments } = useVaultSearch<DocumentItem>({
+    scope: 'documents',
+    query: subTab === 'documents' ? search : '',
+    debounceMs: 300,
+  });
+
+  const { items: searchedNotes, isLoading: loadingNotes } = useVaultSearch<PrivateNote>({
+    scope: 'notes',
+    query: subTab === 'notes' ? search : '',
+    debounceMs: 300,
+  });
+
+  const isSearchLoading =
+    subTab === 'bookmarks'
+      ? loadingBookmarks
+      : subTab === 'documents'
+      ? loadingDocuments
+      : loadingNotes;
 
   const filteredBookmarks = useMemo(() => {
-    return [...data.bookmarks]
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-      .filter((b) => {
-        if (!q) return true;
-        return (
-          b.title.toLowerCase().includes(q) ||
-          b.url.toLowerCase().includes(q) ||
-          (b.notes || '').toLowerCase().includes(q) ||
-          (b.tags || []).some((t) => t.toLowerCase().includes(q))
-        );
-      });
-  }, [data.bookmarks, q]);
+    return [...searchedBookmarks].sort(
+      (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    );
+  }, [searchedBookmarks]);
 
-  const filteredDocuments = useMemo(() => {
-    return [...data.documents].filter((d) => {
-      if (!q) return true;
-      return (
-        d.title.toLowerCase().includes(q) ||
-        (d.fileName || '').toLowerCase().includes(q) ||
-        (d.notes || '').toLowerCase().includes(q)
-      );
-    });
-  }, [data.documents, q]);
+  const filteredDocuments = searchedDocuments;
 
   const filteredNotes = useMemo(() => {
-    return [...data.notes]
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-      .filter((n) => {
-        if (!q) return true;
-        return (
-          n.title.toLowerCase().includes(q) ||
-          n.content.toLowerCase().includes(q) ||
-          (n.quickCopyValue || '').toLowerCase().includes(q)
-        );
-      });
-  }, [data.notes, q]);
+    return [...searchedNotes].sort(
+      (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    );
+  }, [searchedNotes]);
 
   const assetNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -405,20 +405,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </button>
         </div>
 
-        <div className="relative md:w-72">
-          <MagnifyingGlass
-            size={15}
-            weight="bold"
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="กรองข้อมูลในแท็บนี้..."
-            className="kura-input pl-9 text-xs"
-          />
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          isLoading={isSearchLoading}
+          placeholder="กรองข้อมูลในแท็บนี้..."
+          className="md:w-72"
+        />
       </div>
 
       {/* ============================================================

@@ -34,7 +34,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [seedSampleData, setSeedSampleData] = useState(true);
   const [showPass, setShowPass] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -137,7 +136,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     }
 
     setLoading(true);
-    const result = await signUpWithUsername(username, password, seedSampleData);
+    const result = await signUpWithUsername(username, password, false);
     setLoading(false);
 
     if (!result.ok) {
@@ -399,7 +398,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                   autoCorrect="off"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="เช่น samurai, myvault01"
+                  placeholder="ระบุ Username"
                   className={`kura-input font-mono-num ${
                     signupUsernameError ? '!border-[var(--pastel-rose-text)]' : ''
                   }`}
@@ -482,15 +481,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
                   </p>
                 )}
               </div>
-
-              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={seedSampleData}
-                  onChange={(e) => setSeedSampleData(e.target.checked)}
-                />
-                ใส่ข้อมูลตัวอย่างเริ่มต้นให้ดูเป็นแนวทาง (ลบออกทีหลังได้)
-              </label>
 
               <button
                 type="submit"

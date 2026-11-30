@@ -145,6 +145,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const authUserRef = useRef<AuthUserInfo | null>(null);
   const activePasscodeRef = useRef<string | null>(null);
   const pendingSeedOnFirstLoginRef = useRef<boolean | null>(null);
+  const authActionInProgressRef = useRef<boolean>(false);
+  const pullInFlightRef = useRef<Promise<void> | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const clipboardTimerRef = useRef<number | null>(null);
 
@@ -291,88 +293,103 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushEnvelopeToCloud, showToast]
   );
 
-  // Pull user's vault from Supabase when logged in
+  // Pull user's vault from Supabase when logged in (serialized to avoid race conditions)
   const pullCloudVault = useCallback(
     async (user: AuthUserInfo) => {
       if (!supabase) return;
-      setSyncStatus('syncing');
-      setSyncError(null);
-
-      const { data: row, error } = await supabase
-        .from('user_vaults')
-        .select('user_id, username, encrypted, payload, updated_at')
-        .eq('user_id', user.id)
-        .maybeSingle<RemoteVaultRow>();
-
-      if (error) {
-        setSyncStatus('error');
-        setSyncError(
-          error.message.includes('relation') || error.code === '42P01'
-            ? 'ยังไม่ได้สร้างตารางใน Supabase (กรุณารัน supabase/schema.sql)'
-            : error.message
-        );
-        return;
+      if (pullInFlightRef.current) {
+        await pullInFlightRef.current;
       }
 
-      if (!row) {
-        // Brand-new account: seed sample or empty vault and push up
-        const shouldSeed = pendingSeedOnFirstLoginRef.current ?? true;
-        pendingSeedOnFirstLoginRef.current = null;
-        const fresh = shouldSeed ? createSampleVaultData() : createEmptyVaultData();
-        fresh.preferences.ownerName = user.username;
-        activePasscodeRef.current = null;
-        setData(fresh);
-        setIsEncrypted(false);
-        setIsLocked(false);
+      const run = (async () => {
+        setSyncStatus('syncing');
+        setSyncError(null);
 
-        const envelope: StoredVaultEnvelope = {
-          encrypted: false,
-          data: fresh,
-          updatedAt: new Date().toISOString(),
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
-        await pushEnvelopeToCloud(user, envelope);
-        return;
-      }
+        const { data: row, error } = await supabase
+          .from('user_vaults')
+          .select('user_id, username, encrypted, payload, updated_at')
+          .eq('user_id', user.id)
+          .maybeSingle<RemoteVaultRow>();
 
-      if (row.encrypted) {
-        const cipherPayload = row.payload as { salt: string; iv: string; ciphertext: string };
-        const envelope: EncryptedPayload = {
-          encrypted: true,
-          salt: cipherPayload.salt,
-          iv: cipherPayload.iv,
-          ciphertext: cipherPayload.ciphertext,
-          updatedAt: row.updated_at,
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
-        setIsEncrypted(true);
-        if (activePasscodeRef.current) {
-          try {
-            const plain = await decryptVaultJson(envelope, activePasscodeRef.current);
-            setData(normalizeVaultData(JSON.parse(plain) as Partial<VaultData>));
-            setIsLocked(false);
-          } catch {
-            activePasscodeRef.current = null;
+        if (error) {
+          setSyncStatus('error');
+          setSyncError(
+            error.message.includes('relation') || error.code === '42P01'
+              ? 'ยังไม่ได้สร้างตารางใน Supabase (กรุณารัน supabase/schema.sql)'
+              : error.message
+          );
+          return;
+        }
+
+        if (!row) {
+          // Brand-new account: create empty (or seeded) vault and push up to Supabase
+          const shouldSeed = pendingSeedOnFirstLoginRef.current ?? false;
+          pendingSeedOnFirstLoginRef.current = null;
+          const fresh = shouldSeed ? createSampleVaultData() : createEmptyVaultData();
+          fresh.preferences.ownerName = user.username;
+          activePasscodeRef.current = null;
+          setData(fresh);
+          setIsEncrypted(false);
+          setIsLocked(false);
+
+          const envelope: StoredVaultEnvelope = {
+            encrypted: false,
+            data: fresh,
+            updatedAt: new Date().toISOString(),
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+          await pushEnvelopeToCloud(user, envelope);
+          return;
+        }
+
+        if (row.encrypted) {
+          const cipherPayload = row.payload as { salt: string; iv: string; ciphertext: string };
+          const envelope: EncryptedPayload = {
+            encrypted: true,
+            salt: cipherPayload.salt,
+            iv: cipherPayload.iv,
+            ciphertext: cipherPayload.ciphertext,
+            updatedAt: row.updated_at,
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+          setIsEncrypted(true);
+          if (activePasscodeRef.current) {
+            try {
+              const plain = await decryptVaultJson(envelope, activePasscodeRef.current);
+              setData(normalizeVaultData(JSON.parse(plain) as Partial<VaultData>));
+              setIsLocked(false);
+            } catch {
+              activePasscodeRef.current = null;
+              setIsLocked(true);
+            }
+          } else {
             setIsLocked(true);
           }
+          setSyncStatus('synced');
+          setLastSyncedAt(row.updated_at);
         } else {
-          setIsLocked(true);
+          const normalized = normalizeVaultData(row.payload as Partial<VaultData>);
+          const envelope: StoredVaultEnvelope = {
+            encrypted: false,
+            data: normalized,
+            updatedAt: row.updated_at,
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+          setData(normalized);
+          setIsEncrypted(false);
+          setIsLocked(false);
+          setSyncStatus('synced');
+          setLastSyncedAt(row.updated_at);
         }
-        setSyncStatus('synced');
-        setLastSyncedAt(row.updated_at);
-      } else {
-        const normalized = normalizeVaultData(row.payload as Partial<VaultData>);
-        const envelope: StoredVaultEnvelope = {
-          encrypted: false,
-          data: normalized,
-          updatedAt: row.updated_at,
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
-        setData(normalized);
-        setIsEncrypted(false);
-        setIsLocked(false);
-        setSyncStatus('synced');
-        setLastSyncedAt(row.updated_at);
+      })();
+
+      pullInFlightRef.current = run;
+      try {
+        await run;
+      } finally {
+        if (pullInFlightRef.current === run) {
+          pullInFlightRef.current = null;
+        }
       }
     },
     [pushEnvelopeToCloud]
@@ -419,7 +436,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         authUserRef.current = mapped;
         setAuthUser(mapped);
         setLocalGuestMode(false);
-        if (changedUser) {
+        if (!authActionInProgressRef.current && (changedUser || event === 'SIGNED_IN')) {
           void pullCloudVault(mapped);
         }
       }
@@ -431,24 +448,45 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [pullCloudVault]);
 
+  // Auto-resync with Supabase when returning to the browser tab or reconnecting online
+  useEffect(() => {
+    if (!authUser || !supabase) return;
+    const handleResync = () => {
+      if (document.visibilityState === 'visible' && authUserRef.current && !authActionInProgressRef.current) {
+        void pullCloudVault(authUserRef.current);
+      }
+    };
+    window.addEventListener('focus', handleResync);
+    window.addEventListener('online', handleResync);
+    return () => {
+      window.removeEventListener('focus', handleResync);
+      window.removeEventListener('online', handleResync);
+    };
+  }, [authUser, pullCloudVault]);
+
   // Auth methods
   const signInWithUsername = useCallback(
     async (username: string, password: string): Promise<AuthActionResult> => {
       if (!supabase) {
         return { ok: false, error: 'ยังไม่ได้ตั้งค่า VITE_SUPABASE_ANON_KEY ในไฟล์ .env' };
       }
-      const email = usernameToSupabaseEmail(username);
-      const { data: res, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error || !res.user) {
-        return { ok: false, error: translateAuthError(error?.message || 'เข้าสู่ระบบไม่สำเร็จ') };
+      authActionInProgressRef.current = true;
+      try {
+        const email = usernameToSupabaseEmail(username);
+        const { data: res, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error || !res.user) {
+          return { ok: false, error: translateAuthError(error?.message || 'เข้าสู่ระบบไม่สำเร็จ') };
+        }
+        const mapped = mapSupabaseUser(res.user);
+        authUserRef.current = mapped;
+        setAuthUser(mapped);
+        setLocalGuestMode(false);
+        await pullCloudVault(mapped);
+        showToast(`ยินดีต้อนรับ ${mapped.username}`);
+        return { ok: true };
+      } finally {
+        authActionInProgressRef.current = false;
       }
-      const mapped = mapSupabaseUser(res.user);
-      authUserRef.current = mapped;
-      setAuthUser(mapped);
-      setLocalGuestMode(false);
-      await pullCloudVault(mapped);
-      showToast(`ยินดีต้อนรับ ${mapped.username}`);
-      return { ok: true };
     },
     [pullCloudVault, showToast]
   );
@@ -462,39 +500,44 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!check.ok) {
         return { ok: false, error: check.error };
       }
-      const cleanName = normalizeUsername(username);
-      const email = usernameToSupabaseEmail(cleanName);
-      pendingSeedOnFirstLoginRef.current = seedSample;
+      authActionInProgressRef.current = true;
+      try {
+        const cleanName = normalizeUsername(username);
+        const email = usernameToSupabaseEmail(cleanName);
+        pendingSeedOnFirstLoginRef.current = seedSample;
 
-      const { data: res, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { username: cleanName },
-        },
-      });
+        const { data: res, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { username: cleanName },
+          },
+        });
 
-      if (error) {
-        pendingSeedOnFirstLoginRef.current = null;
-        return { ok: false, error: translateAuthError(error.message) };
+        if (error) {
+          pendingSeedOnFirstLoginRef.current = null;
+          return { ok: false, error: translateAuthError(error.message) };
+        }
+
+        if (!res.session || !res.user) {
+          pendingSeedOnFirstLoginRef.current = null;
+          return {
+            ok: true,
+            notice:
+              'สร้างบัญชีเรียบร้อยแล้ว แต่โปรเจค Supabase ยังเปิด "Confirm email" อยู่ — แนะนำให้ปิด Confirm email ใน Supabase Dashboard -> Authentication -> Providers -> Email แล้วลองเข้าสู่ระบบด้วย Username นี้ได้เลยครับ',
+          };
+        }
+
+        const mapped = mapSupabaseUser(res.user);
+        authUserRef.current = mapped;
+        setAuthUser(mapped);
+        setLocalGuestMode(false);
+        await pullCloudVault(mapped);
+        showToast(`สมัครสมาชิกและสร้างคลังข้อมูลให้ ${mapped.username} เรียบร้อย`);
+        return { ok: true };
+      } finally {
+        authActionInProgressRef.current = false;
       }
-
-      if (!res.session || !res.user) {
-        pendingSeedOnFirstLoginRef.current = null;
-        return {
-          ok: true,
-          notice:
-            'สร้างบัญชีเรียบร้อยแล้ว แต่โปรเจค Supabase ยังเปิด "Confirm email" อยู่ — แนะนำให้ปิด Confirm email ใน Supabase Dashboard -> Authentication -> Providers -> Email แล้วลองเข้าสู่ระบบด้วย Username นี้ได้เลยครับ',
-        };
-      }
-
-      const mapped = mapSupabaseUser(res.user);
-      authUserRef.current = mapped;
-      setAuthUser(mapped);
-      setLocalGuestMode(false);
-      await pullCloudVault(mapped);
-      showToast(`สมัครสมาชิกและสร้างคลังข้อมูลให้ ${mapped.username} เรียบร้อย`);
-      return { ok: true };
     },
     [pullCloudVault, showToast]
   );

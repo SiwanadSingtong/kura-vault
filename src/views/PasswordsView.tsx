@@ -5,7 +5,6 @@ import {
   Eye,
   EyeSlash,
   Key,
-  MagnifyingGlass,
   PencilSimple,
   Plus,
   PushPin,
@@ -13,11 +12,13 @@ import {
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '../components/ui/Modal';
+import { SearchInput } from '../components/ui/SearchInput';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { useVault } from '../context/VaultContext';
 import { evaluatePasswordStrength, generateSecurePassword } from '../lib/crypto';
 import { PASSWORD_CATEGORY_META } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
+import { useVaultSearch } from '../lib/useVaultSearch';
 import type { PasswordCategory, PasswordEntry, ViewMode } from '../types/vault';
 
 interface PasswordsViewProps {
@@ -139,25 +140,19 @@ export const PasswordsView: React.FC<PasswordsViewProps> = ({
     [data.passwords]
   );
 
+  const { items: searchedPasswords, isLoading: isSearchLoading } =
+    useVaultSearch<PasswordEntry>({
+      scope: 'passwords',
+      query: search,
+      category: categoryFilter,
+      debounceMs: 300,
+    });
+
   const filteredPasswords = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return [...data.passwords]
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-      .filter((item) => {
-        if (categoryFilter === 'weak') {
-          if (evaluatePasswordStrength(item.password).score > 2) return false;
-        } else if (categoryFilter !== 'all' && item.category !== categoryFilter) {
-          return false;
-        }
-        if (!q) return true;
-        return (
-          item.title.toLowerCase().includes(q) ||
-          item.username.toLowerCase().includes(q) ||
-          (item.notes || '').toLowerCase().includes(q) ||
-          (item.url || '').toLowerCase().includes(q)
-        );
-      });
-  }, [data.passwords, search, categoryFilter]);
+    return [...searchedPasswords].sort(
+      (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    );
+  }, [searchedPasswords]);
 
   const formStrength = evaluatePasswordStrength(password);
 
@@ -189,20 +184,12 @@ export const PasswordsView: React.FC<PasswordsViewProps> = ({
 
       {/* Search & Filter Strip */}
       <div className="space-y-3">
-        <div className="relative">
-          <MagnifyingGlass
-            size={16}
-            weight="bold"
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="ค้นหาชื่อบริการ, อีเมล, ชื่อผู้ใช้ หรือหมายเหตุ..."
-            className="kura-input pl-9"
-          />
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          isLoading={isSearchLoading}
+          placeholder="ค้นหาชื่อบริการ, อีเมล, ชื่อผู้ใช้ หรือหมายเหตุ..."
+        />
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
