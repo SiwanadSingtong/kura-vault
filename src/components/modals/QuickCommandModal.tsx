@@ -5,6 +5,7 @@ import {
   BookmarkSimple,
   CalendarCheck,
   Copy,
+  CreditCard,
   FileText,
   Key,
   MagnifyingGlass,
@@ -53,6 +54,7 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({
     if (!q) {
       return {
         passwords: data.passwords.slice(0, 3),
+        cards: data.cards.slice(0, 2),
         subscriptions: data.subscriptions.filter((s) => s.active).slice(0, 2),
         bookmarks: data.bookmarks.slice(0, 2),
         documents: data.documents.slice(0, 2),
@@ -70,6 +72,15 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({
             (p.notes || '').toLowerCase().includes(q)
         )
         .slice(0, 5),
+      cards: data.cards
+        .filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.bankName.toLowerCase().includes(q) ||
+            c.last4.includes(q) ||
+            c.linkedServices.some((s) => s.name.toLowerCase().includes(q))
+        )
+        .slice(0, 4),
       subscriptions: data.subscriptions
         .filter(
           (s) =>
@@ -124,6 +135,7 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({
 
   const totalCount =
     results.passwords.length +
+    results.cards.length +
     results.subscriptions.length +
     results.bookmarks.length +
     results.documents.length +
@@ -210,6 +222,46 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({
                     คัดลอกรหัส
                   </button>
                 </div>
+              ))}
+            </div>
+          )}
+
+          {results.cards.length > 0 && (
+            <div>
+              <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                บัตรเครดิต & เดบิต
+              </div>
+              {results.cards.map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => {
+                    onNavigate('cards');
+                    handleClose();
+                  }}
+                  className="w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-2 hover:bg-[var(--bg-hover)] text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CreditCard
+                      size={15}
+                      weight="bold"
+                      className="text-[var(--text-secondary)] shrink-0"
+                    />
+                    <div className="truncate">
+                      <div className="text-sm font-medium truncate">
+                        {card.name} •{card.last4}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] truncate">
+                        {card.linkedServices.length > 0
+                          ? `ผูกกับ: ${card.linkedServices.map((s) => s.name).join(', ')}`
+                          : card.bankName}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-mono-num text-[var(--text-secondary)] shrink-0">
+                    {card.cardType === 'credit' ? 'Credit' : 'Debit'}
+                  </span>
+                </button>
               ))}
             </div>
           )}

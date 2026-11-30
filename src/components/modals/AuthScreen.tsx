@@ -17,8 +17,13 @@ import {
   isSupabaseConfigured,
   isSupabaseKeyMalformed,
   SUPABASE_URL,
-  validateSignupUsername,
 } from '../../lib/supabase';
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  signupSchema,
+  validateWithSchema,
+} from '../../schemas';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 
@@ -55,8 +60,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     setErrorMsg('');
     setInfoMsg('');
 
-    if (!username.trim() || !password) {
-      setErrorMsg('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน');
+    const validation = validateWithSchema(loginSchema, { username, password });
+    if (!validation.ok) {
+      setErrorMsg(validation.firstError);
       return;
     }
 
@@ -78,28 +84,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     }
   };
 
-  const signupUsernameCheck = validateSignupUsername(username);
-  const showUsernameInlineError =
-    mode === 'signup' && (signupSubmitted || username.trim().length > 0) && !signupUsernameCheck.ok;
-  const signupUsernameError = showUsernameInlineError ? signupUsernameCheck.error : '';
-
-  const showPasswordInlineError =
-    mode === 'signup' && (signupSubmitted || password.length > 0) && password.length < 6;
-  const signupPasswordError = showPasswordInlineError
-    ? password.length === 0
-      ? 'กรุณาระบุรหัสผ่าน'
-      : 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร'
-    : '';
-
-  const showConfirmInlineError =
-    mode === 'signup' &&
-    (signupSubmitted || confirmPassword.length > 0) &&
-    (confirmPassword.length === 0 || password !== confirmPassword);
-  const signupConfirmError = showConfirmInlineError
-    ? confirmPassword.length === 0
-      ? 'กรุณายืนยันรหัสผ่านอีกครั้ง'
-      : 'รหัสผ่านทั้งสองช่องไม่ตรงกัน'
-    : '';
+  const signupValidation = validateWithSchema(signupSchema, {
+    username,
+    password,
+    confirmPassword,
+  });
+  const signupUsernameError =
+    mode === 'signup' && (signupSubmitted || username.trim().length > 0)
+      ? signupValidation.fieldErrors.username || ''
+      : '';
+  const signupPasswordError =
+    mode === 'signup' && (signupSubmitted || password.length > 0)
+      ? signupValidation.fieldErrors.password || ''
+      : '';
+  const signupConfirmError =
+    mode === 'signup' && (signupSubmitted || confirmPassword.length > 0)
+      ? signupValidation.fieldErrors.confirmPassword || ''
+      : '';
 
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,22 +108,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     setErrorMsg('');
     setInfoMsg('');
 
-    if (!signupUsernameCheck.ok) {
-      setErrorMsg(signupUsernameCheck.error || 'กรุณาตรวจสอบ Username ที่ระบุ');
-      return;
-    }
-
-    if (password.length < 6) {
-      setErrorMsg(
-        password.length === 0
-          ? 'กรุณาระบุรหัสผ่าน'
-          : 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร'
-      );
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setErrorMsg('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน');
+    if (!signupValidation.ok) {
+      setErrorMsg(signupValidation.firstError);
       return;
     }
 
@@ -151,8 +138,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onContinueLocal }) => {
     setErrorMsg('');
     setInfoMsg('');
 
-    if (!username.trim()) {
-      setErrorMsg('กรุณากรอก Username หรืออีเมลของบัญชีที่ต้องการกู้คืน');
+    const validation = validateWithSchema(forgotPasswordSchema, { username });
+    if (!validation.ok) {
+      setErrorMsg(validation.firstError);
       return;
     }
 

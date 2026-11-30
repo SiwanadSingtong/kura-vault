@@ -15,6 +15,7 @@ import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { useVault } from '../context/VaultContext';
 import { ASSET_CATEGORY_META, formatCurrency, formatThaiDate } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
+import { assetFormSchema, validateWithSchema } from '../schemas';
 import type { AssetCategory, AssetItem, ViewMode } from '../types/vault';
 
 interface AssetsViewProps {
@@ -26,7 +27,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   autoOpenNew,
   onConsumedAutoOpen,
 }) => {
-  const { data, saveAsset, deleteAsset, togglePinAsset, copyToClipboard } = useVault();
+  const { data, saveAsset, deleteAsset, togglePinAsset, copyToClipboard, showToast } = useVault();
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [filterCat, setFilterCat] = useState<AssetCategory | 'all'>('all');
 
@@ -78,24 +79,24 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = Number(currentValue);
-    if (!name.trim() || Number.isNaN(val) || val < 0) return;
-
-    const parsedCost =
-      costBasis.trim() !== '' && !Number.isNaN(Number(costBasis))
-        ? Number(costBasis)
-        : undefined;
+    const validation = validateWithSchema(assetFormSchema, {
+      name,
+      category,
+      currentValue: currentValue.trim() === '' ? Number.NaN : Number(currentValue),
+      costBasis: costBasis.trim() !== '' ? Number(costBasis) : undefined,
+      institutionOrLocation: institutionOrLocation || undefined,
+      identifier: identifier || undefined,
+      notes: notes || undefined,
+      pinned,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
 
     saveAsset({
       id: editingItem?.id,
-      name: name.trim(),
-      category,
-      currentValue: val,
-      costBasis: parsedCost,
-      institutionOrLocation: institutionOrLocation.trim() || undefined,
-      identifier: identifier.trim() || undefined,
-      notes: notes.trim() || undefined,
-      pinned,
+      ...validation.data,
     });
     setModalOpen(false);
   };

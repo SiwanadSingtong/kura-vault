@@ -22,6 +22,7 @@ import {
   SUBSCRIPTION_CATEGORY_META,
 } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
+import { subscriptionFormSchema, validateWithSchema } from '../schemas';
 import type {
   BillingCycle,
   SubscriptionCategory,
@@ -38,7 +39,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   autoOpenNew,
   onConsumedAutoOpen,
 }) => {
-  const { data, saveSubscription, deleteSubscription, markSubscriptionPaid } = useVault();
+  const { data, saveSubscription, deleteSubscription, markSubscriptionPaid, showToast } =
+    useVault();
 
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [filter, setFilter] = useState<'all' | 'due_soon' | 'monthly' | 'yearly' | 'inactive'>(
@@ -56,6 +58,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   const [reminderDaysBefore, setReminderDaysBefore] = useState('7');
   const [autoPay, setAutoPay] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('');
+  const [cardId, setCardId] = useState('');
   const [notes, setNotes] = useState('');
   const [active, setActive] = useState(true);
 
@@ -77,6 +80,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     setReminderDaysBefore('7');
     setAutoPay(false);
     setPaymentMethod('');
+    setCardId('');
     setNotes('');
     setActive(true);
     setModalOpen(true);
@@ -94,6 +98,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     setReminderDaysBefore(String(item.reminderDaysBefore));
     setAutoPay(Boolean(item.autoPay));
     setPaymentMethod(item.paymentMethod || '');
+    setCardId(item.cardId || '');
     setNotes(item.notes || '');
     setActive(item.active);
     setModalOpen(true);
@@ -101,21 +106,27 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(amount);
-    if (!name.trim() || Number.isNaN(num) || num < 0) return;
+    const validation = validateWithSchema(subscriptionFormSchema, {
+      name,
+      category,
+      amount: amount.trim() === '' ? Number.NaN : Number(amount),
+      billingCycle,
+      nextDueDate,
+      reminderDaysBefore: Number(reminderDaysBefore) || 0,
+      autoPay,
+      paymentMethod: paymentMethod || undefined,
+      cardId: cardId || undefined,
+      notes: notes || undefined,
+      active,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
 
     saveSubscription({
       id: editingItem?.id,
-      name: name.trim(),
-      category,
-      amount: num,
-      billingCycle,
-      nextDueDate,
-      reminderDaysBefore: Math.max(0, Number(reminderDaysBefore) || 7),
-      autoPay,
-      paymentMethod: paymentMethod.trim() || undefined,
-      notes: notes.trim() || undefined,
-      active,
+      ...validation.data,
     });
     setModalOpen(false);
   };
@@ -635,6 +646,35 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
               />
             </div>
           </div>
+
+          {data.cards.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                ผูกกับบัตรเครดิต / เดบิต (จะแสดงอัตโนมัติในหน้าบัตรนั้น)
+              </label>
+              <select
+                value={cardId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setCardId(nextId);
+                  const found = data.cards.find((c) => c.id === nextId);
+                  if (found) {
+                    setPaymentMethod(`${found.name} •${found.last4}`);
+                  }
+                }}
+                className="kura-input"
+              >
+                <option value="">— ไม่ผูกกับบัตร (โอนบัญชี / อื่นๆ) —</option>
+                {data.cards
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} •{c.last4}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

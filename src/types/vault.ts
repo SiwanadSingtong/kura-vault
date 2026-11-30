@@ -3,6 +3,7 @@ export type NavTab =
   | 'passwords'
   | 'assets'
   | 'ledger'
+  | 'cards'
   | 'subscriptions'
   | 'library'
   | 'settings';
@@ -71,8 +72,41 @@ export interface TransactionItem {
   category: TransactionCategory;
   title: string;
   date: string; // YYYY-MM-DD
+  cardId?: string; // Optional link to credit/debit card
   note?: string;
   createdAt: string;
+}
+
+export type CardType = 'credit' | 'debit';
+
+export type CardNetwork = 'visa' | 'mastercard' | 'jcb' | 'unionpay' | 'other';
+
+export interface CardLinkedService {
+  id: string;
+  name: string;
+  note?: string;
+  migrated?: boolean; // Checklist flag when replacing card
+}
+
+export interface CardItem {
+  id: string;
+  name: string;
+  bankName: string;
+  cardType: CardType;
+  network: CardNetwork;
+  cardNumber?: string; // Optional full number (masked in UI; CVV is intentionally not stored)
+  last4: string;
+  holderName?: string;
+  expiryMonth?: string; // MM
+  expiryYear?: string; // YY or YYYY
+  creditLimit?: number;
+  statementDay?: number; // 1-31
+  dueDay?: number; // 1-31
+  linkedServices: CardLinkedService[];
+  notes?: string;
+  active: boolean;
+  pinned?: boolean;
+  updatedAt: string;
 }
 
 export type SubscriptionCategory =
@@ -96,6 +130,7 @@ export interface SubscriptionItem {
   reminderDaysBefore: number;
   autoPay?: boolean;
   paymentMethod?: string;
+  cardId?: string; // Optional link to a saved card
   notes?: string;
   active: boolean;
   updatedAt: string;
@@ -133,8 +168,8 @@ export interface DocumentItem {
   fileName?: string;
   mimeType?: string;
   fileSize?: number;
-  dataUrl?: string; // Local preview/download when offline/local mode
-  storagePath?: string; // Supabase Private Storage object path
+  dataUrl?: string;
+  storagePath?: string;
   externalUrl?: string;
   expiryDate?: string; // YYYY-MM-DD
   linkedAssetId?: string;
@@ -173,6 +208,7 @@ export interface VaultData {
   passwords: PasswordEntry[];
   assets: AssetItem[];
   transactions: TransactionItem[];
+  cards: CardItem[];
   subscriptions: SubscriptionItem[];
   bookmarks: BookmarkItem[];
   documents: DocumentItem[];

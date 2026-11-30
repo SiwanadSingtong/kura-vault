@@ -22,9 +22,11 @@ import {
   usernameToSupabaseEmail,
   validateSignupUsername,
 } from '../lib/supabase';
+import { invalidateVaultSearchCache } from '../lib/useVaultSearch';
 import type {
   AssetItem,
   BookmarkItem,
+  CardItem,
   DocumentItem,
   EncryptedPayload,
   PasswordEntry,
@@ -289,6 +291,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (authUserRef.current && supabase) {
         await pushEnvelopeToCloud(authUserRef.current, envelope);
       }
+      void invalidateVaultSearchCache();
     },
     [pushEnvelopeToCloud, showToast]
   );
@@ -367,6 +370,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
           setSyncStatus('synced');
           setLastSyncedAt(row.updated_at);
+          void invalidateVaultSearchCache();
         } else {
           const normalized = normalizeVaultData(row.payload as Partial<VaultData>);
           const envelope: StoredVaultEnvelope = {
@@ -380,6 +384,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setIsLocked(false);
           setSyncStatus('synced');
           setLastSyncedAt(row.updated_at);
+          void invalidateVaultSearchCache();
         }
       })();
 
@@ -826,6 +831,160 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [mutateVault, showToast]
   );
 
+  // Cards (Credit & Debit)
+  const saveCard = useCallback(
+    (entry: Omit<CardItem, 'id' | 'updatedAt'> & { id?: string }) => {
+      const today = getTodayDateString();
+      mutateVault((prev) => {
+        if (entry.id) {
+          return {
+            ...prev,
+            cards: prev.cards.map((item) =>
+              item.id === entry.id ? { ...entry, id: entry.id, updatedAt: today } : item
+            ),
+          };
+        }
+        const created: CardItem = { ...entry, id: createId(), updatedAt: today };
+        return { ...prev, cards: [created, ...prev.cards] };
+      });
+      showToast(entry.id ? 'อัปเดตข้อมูลบัตรแล้ว' : 'เพิ่มบัตรใหม่เข้าคลังแล้ว');
+    },
+    [mutateVault, showToast]
+  );
+
+  const deleteCard = useCallback(
+    (id: string) => {
+      mutateVault((prev) => ({
+        ...prev,
+        cards: prev.cards.filter((item) => item.id !== id),
+        subscriptions: prev.subscriptions.map((s) =>
+          s.cardId === id ? { ...s, cardId: undefined } : s
+        ),
+        transactions: prev.transactions.map((t) =>
+          t.cardId === id ? { ...t, cardId: undefined } : t
+        ),
+      }));
+      showToast('ลบบัตรออกจากคลังแล้ว');
+    },
+    [mutateVault, showToast]
+  );
+
+  const addLinkedServiceToCard = useCallback(
+    (cardId: string, name: string, note?: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      const today = getTodayDateString();
+      mutateVault((prev) => ({
+        ...prev,
+        cards: prev.cards.map((card) =>
+          card.id === cardId
+            ? {
+                ...card,
+                linkedServices: [
+                  ...card.linkedServices,
+                  { id: createId(), name: clean, note: note?.trim() || undefined, migrated: false },
+                ],
+                updatedAt: today,
+              }
+            : card
+        ),
+      }));
+      showToast(`ผูกบริการ "${clean}" เข้ากับบัตรแล้ว`);
+    },
+    [mutateVault, showToast]
+  );
+
+  const removeLinkedServiceFromCard = useCallback(
+    (cardId: string, serviceId: string) => {
+      const today = getTodayDateString();
+      mutateVault((prev) => ({
+        ...prev,
+        cards: prev.cards.map((card) =>
+          card.id === cardId
+            ? {
+                ...card,
+                linkedServices: card.linkedServices.filter((s) => s.id !== serviceId),
+                updatedAt: today,
+              }
+            : card
+        ),
+      }));
+      showToast('นำบริการออกจากบัตรแล้ว');
+    },
+    [mutateVault, showToast]
+  );
+
+  const toggleCardServiceMigrated = useCallback(
+    (cardId: string, serviceId: string) => {
+      mutateVault((prev) => ({
+        ...prev,
+        cards: prev.cards.map((card) =>
+          card.id === cardId
+            ? {
+                ...card,
+                linkedServices: card.linkedServices.map((s) =>
+                  s.id === serviceId ? { ...s, migrated: !s.migrated } : s
+                ),
+              }
+            : card
+        ),
+      }));
+    },
+    [mutateVault]
+  );
+
+  const migrateCardServices = useCallback(
+    (fromCardId: string, toCardId: string) => {
+      if (!fromCardId || !toCardId || fromCardId === toCardId) return;
+      const today = getTodayDateString();
+      mutateVault((prev) => {
+        const fromCard = prev.cards.find((c) => c.id === fromCardId);
+        const toCard = prev.cards.find((c) => c.id === toCardId);
+        if (!fromCard || !toCard) return prev;
+
+        const existingNames = new Set(
+          toCard.linkedServices.map((s) => s.name.trim().toLowerCase())
+        );
+        const movedServices = fromCard.linkedServices
+          .filter((s) => !existingNames.has(s.name.trim().toLowerCase()))
+          .map((s) => ({ ...s, id: createId(), migrated: false }));
+
+        return {
+          ...prev,
+          cards: prev.cards.map((c) => {
+            if (c.id === toCardId) {
+              return {
+                ...c,
+                linkedServices: [...c.linkedServices, ...movedServices],
+                updatedAt: today,
+              };
+            }
+            if (c.id === fromCardId) {
+              return {
+                ...c,
+                linkedServices: c.linkedServices.map((s) => ({ ...s, migrated: true })),
+                updatedAt: today,
+              };
+            }
+            return c;
+          }),
+          subscriptions: prev.subscriptions.map((sub) =>
+            sub.cardId === fromCardId
+              ? {
+                  ...sub,
+                  cardId: toCardId,
+                  paymentMethod: `${toCard.name} •${toCard.last4}`,
+                  updatedAt: today,
+                }
+              : sub
+          ),
+        };
+      });
+      showToast('ย้ายบริการและบิลประจำทั้งหมดไปยังบัตรใหม่เรียบร้อยแล้ว');
+    },
+    [mutateVault, showToast]
+  );
+
   // Subscriptions
   const saveSubscription = useCallback(
     (entry: Omit<SubscriptionItem, 'id' | 'updatedAt'> & { id?: string }) => {
@@ -887,6 +1046,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             category: SUBSCRIPTION_CATEGORY_META[target.category].ledgerCategory,
             title: target.name,
             date: today,
+            cardId: target.cardId,
             note: target.paymentMethod ? `ชำระผ่าน ${target.paymentMethod}` : 'บันทึกจากรอบบิลประจำ',
             createdAt: nowIso,
           };
@@ -1228,6 +1388,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePinAsset,
       saveTransaction,
       deleteTransaction,
+      saveCard,
+      deleteCard,
+      addLinkedServiceToCard,
+      removeLinkedServiceFromCard,
+      toggleCardServiceMigrated,
+      migrateCardServices,
       saveSubscription,
       deleteSubscription,
       markSubscriptionPaid,
@@ -1287,6 +1453,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePinAsset,
       saveTransaction,
       deleteTransaction,
+      saveCard,
+      deleteCard,
+      addLinkedServiceToCard,
+      removeLinkedServiceFromCard,
+      toggleCardServiceMigrated,
+      migrateCardServices,
       saveSubscription,
       deleteSubscription,
       markSubscriptionPaid,

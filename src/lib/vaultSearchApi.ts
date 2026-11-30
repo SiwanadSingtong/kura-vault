@@ -5,6 +5,7 @@ import type { VaultData } from '../types/vault';
 export type SearchScope =
   | 'passwords'
   | 'assets'
+  | 'cards'
   | 'subscriptions'
   | 'bookmarks'
   | 'documents'
@@ -109,6 +110,18 @@ function runLocalSearch<T>(body: SearchRequestBody, vaultData: VaultData): Searc
         (item.institutionOrLocation || '').toLowerCase().includes(q) ||
         (item.identifier || '').toLowerCase().includes(q) ||
         (item.notes || '').toLowerCase().includes(q)
+      );
+    });
+  } else if (body.scope === 'cards') {
+    matched = vaultData.cards.filter((item) => {
+      if (category !== 'all' && item.cardType !== category) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.bankName.toLowerCase().includes(q) ||
+        item.last4.includes(q) ||
+        (item.notes || '').toLowerCase().includes(q) ||
+        item.linkedServices.some((s) => s.name.toLowerCase().includes(q))
       );
     });
   } else if (body.scope === 'subscriptions') {

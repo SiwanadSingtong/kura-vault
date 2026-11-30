@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type {
   AssetItem,
   BookmarkItem,
+  CardItem,
   DocumentItem,
   PasswordEntry,
   PrivateNote,
@@ -78,6 +79,13 @@ export interface VaultContextValue {
 
   saveTransaction: (entry: Omit<TransactionItem, 'id' | 'createdAt'> & { id?: string }) => void;
   deleteTransaction: (id: string) => void;
+
+  saveCard: (entry: Omit<CardItem, 'id' | 'updatedAt'> & { id?: string }) => void;
+  deleteCard: (id: string) => void;
+  addLinkedServiceToCard: (cardId: string, name: string, note?: string) => void;
+  removeLinkedServiceFromCard: (cardId: string, serviceId: string) => void;
+  toggleCardServiceMigrated: (cardId: string, serviceId: string) => void;
+  migrateCardServices: (fromCardId: string, toCardId: string) => void;
 
   saveSubscription: (
     entry: Omit<SubscriptionItem, 'id' | 'updatedAt'> & { id?: string }

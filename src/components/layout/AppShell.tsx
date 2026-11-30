@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   CloudCheck,
   CloudWarning,
+  CreditCard,
   GearSix,
   Key,
   LockKey,
@@ -104,10 +105,18 @@ export const AppShell: React.FC<AppShellProps> = ({
       count: data.transactions.length,
     },
     {
+      id: 'cards',
+      label: 'บัตรเครดิต & เดบิต',
+      shortLabel: 'บัตร',
+      hotkey: '5',
+      icon: CreditCard,
+      count: data.cards.length,
+    },
+    {
       id: 'subscriptions',
       label: 'วันครบกำหนด & บิล',
       shortLabel: 'ครบกำหนด',
-      hotkey: '5',
+      hotkey: '6',
       icon: CalendarCheck,
       count: urgentDueCount > 0 ? urgentDueCount : data.subscriptions.filter((s) => s.active).length,
       urgent: urgentDueCount > 0,
@@ -116,7 +125,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       id: 'library',
       label: 'ลิงก์ & เอกสาร',
       shortLabel: 'คลังข้อมูล',
-      hotkey: '6',
+      hotkey: '7',
       icon: BookmarkSimple,
       count: libraryTotalCount,
     },
@@ -408,7 +417,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         aria-label="เมนูหลักมือถือ"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe"
       >
-        <div className="grid grid-cols-6 h-15 px-0.5">
+        <div className="grid grid-cols-7 h-15 px-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;

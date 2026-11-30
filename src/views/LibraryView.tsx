@@ -16,6 +16,7 @@ import {
   UploadSimple,
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DataTable } from '../components/data-display/DataTable';
 import { Modal } from '../components/ui/Modal';
 import { SearchInput } from '../components/ui/SearchInput';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
@@ -32,6 +33,12 @@ import {
 } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
 import { useVaultSearch } from '../lib/useVaultSearch';
+import {
+  bookmarkFormSchema,
+  documentFormSchema,
+  noteFormSchema,
+  validateWithSchema,
+} from '../schemas';
 import type {
   BookmarkCategory,
   BookmarkItem,
@@ -201,22 +208,29 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const handleSaveBookmark = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bmTitle.trim() || !bmUrl.trim()) return;
-    const normalizedUrl = bmUrl.trim().startsWith('http')
-      ? bmUrl.trim()
-      : `https://${bmUrl.trim()}`;
     const tags = bmTagsInput
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean);
-    saveBookmark({
-      id: editingBm?.id,
-      title: bmTitle.trim(),
-      url: normalizedUrl,
+    const validation = validateWithSchema(bookmarkFormSchema, {
+      title: bmTitle,
+      url: bmUrl,
       category: bmCategory,
       tags: tags.length > 0 ? tags : undefined,
-      notes: bmNotes.trim() || undefined,
+      notes: bmNotes || undefined,
       pinned: bmPinned,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
+    const normalizedUrl = validation.data.url.startsWith('http')
+      ? validation.data.url
+      : `https://${validation.data.url}`;
+    saveBookmark({
+      id: editingBm?.id,
+      ...validation.data,
+      url: normalizedUrl,
     });
     setBmModalOpen(false);
   };
@@ -252,35 +266,47 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const handleSaveDocument = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!docTitle.trim()) return;
+    const validation = validateWithSchema(documentFormSchema, {
+      title: docTitle,
+      category: docCategory,
+      externalUrl: docExternalUrl || undefined,
+      expiryDate: docExpiryDate || undefined,
+      linkedAssetId: docLinkedAssetId || undefined,
+      notes: docNotes || undefined,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
     saveDocument({
       id: editingDoc?.id,
-      title: docTitle.trim(),
-      category: docCategory,
+      ...validation.data,
       fileName: docFileName,
       mimeType: docMimeType,
       fileSize: docFileSize,
       dataUrl: docDataUrl,
       storagePath: docStoragePath,
-      externalUrl: docExternalUrl.trim() || undefined,
-      expiryDate: docExpiryDate || undefined,
-      linkedAssetId: docLinkedAssetId || undefined,
-      notes: docNotes.trim() || undefined,
     });
     setDocModalOpen(false);
   };
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!noteTitle.trim()) return;
-    saveNote({
-      id: editingNote?.id,
-      title: noteTitle.trim(),
+    const validation = validateWithSchema(noteFormSchema, {
+      title: noteTitle,
       category: noteCategory,
-      quickCopyValue: noteQuickCopy.trim() || undefined,
-      content: noteContent.trim(),
+      quickCopyValue: noteQuickCopy || undefined,
+      content: noteContent,
       isSensitive: noteSensitive,
       pinned: notePinned,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
+    saveNote({
+      id: editingNote?.id,
+      ...validation.data,
     });
     setNoteModalOpen(false);
   };
@@ -901,7 +927,124 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div className="text-sm font-medium">ยังไม่มีบันทึกสำคัญ</div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <>
+              {viewMode === 'table' && (
+                <DataTable
+                  headers={[
+                    { label: 'หัวข้อบันทึก' },
+                    { label: 'หมวดหมู่' },
+                    { label: 'ค่าคัดลอกด่วน / เนื้อหา' },
+                    { label: 'อัปเดต' },
+                    { label: 'จัดการ', align: 'right' },
+                  ]}
+                >
+                  {filteredNotes.map((item) => {
+                    const meta = NOTE_CATEGORY_META[item.category];
+                    const revealed = !item.isSensitive || Boolean(revealedNoteIds[item.id]);
+                    return (
+                      <tr
+                        key={item.id}
+                        className="hover:bg-[var(--bg-subtle)] transition-colors"
+                      >
+                        <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
+                          {item.title}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span className={`kura-badge kura-badge-${meta.badgeTone}`}>
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-xs">
+                          {item.quickCopyValue ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="font-mono-num font-medium select-all">
+                                {revealed ? item.quickCopyValue : '••••••••••••'}
+                              </span>
+                              {item.isSensitive && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedNoteIds((prev) => ({
+                                      ...prev,
+                                      [item.id]: !prev[item.id],
+                                    }))
+                                  }
+                                  className="kura-btn-ghost p-1"
+                                >
+                                  {revealed ? <EyeSlash size={13} /> : <Eye size={13} />}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyToClipboard(
+                                    item.quickCopyValue!,
+                                    item.title,
+                                    item.isSensitive
+                                  )
+                                }
+                                className="kura-btn-secondary px-2 py-0.5 text-[11px] inline-flex items-center gap-1"
+                              >
+                                <Copy size={11} weight="bold" />
+                                คัดลอก
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[var(--text-secondary)] line-clamp-1 max-w-xs">
+                              {revealed ? item.content : 'ข้อมูลถูกซ่อนไว้'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-xs font-mono-num text-[var(--text-muted)] whitespace-nowrap">
+                          {formatThaiDate(item.updatedAt)}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => togglePinNote(item.id)}
+                              className={`kura-btn-ghost p-1.5 ${
+                                item.pinned ? 'text-[var(--text-primary)]' : ''
+                              }`}
+                            >
+                              <PushPin size={14} weight={item.pinned ? 'fill' : 'regular'} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNote(item);
+                                setNoteTitle(item.title);
+                                setNoteCategory(item.category);
+                                setNoteQuickCopy(item.quickCopyValue || '');
+                                setNoteContent(item.content);
+                                setNoteSensitive(item.isSensitive);
+                                setNotePinned(Boolean(item.pinned));
+                                setNoteModalOpen(true);
+                              }}
+                              className="kura-btn-ghost p-1.5"
+                            >
+                              <PencilSimple size={14} weight="bold" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteNote(item.id)}
+                              className="kura-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                            >
+                              <Trash size={14} weight="bold" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </DataTable>
+              )}
+
+              <div
+                className={`${
+                  viewMode === 'table' ? 'grid md:hidden' : 'grid'
+                } grid-cols-1 md:grid-cols-2 gap-3.5`}
+              >
               {filteredNotes.map((item) => {
                 const meta = NOTE_CATEGORY_META[item.category];
                 const revealed = !item.isSensitive || Boolean(revealedNoteIds[item.id]);
@@ -1008,7 +1151,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </article>
                 );
               })}
-            </div>
+              </div>
+            </>
           )}
         </div>
       )}

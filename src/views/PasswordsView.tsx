@@ -19,6 +19,7 @@ import { evaluatePasswordStrength, generateSecurePassword } from '../lib/crypto'
 import { PASSWORD_CATEGORY_META } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
 import { useVaultSearch } from '../lib/useVaultSearch';
+import { passwordFormSchema, validateWithSchema } from '../schemas';
 import type { PasswordCategory, PasswordEntry, ViewMode } from '../types/vault';
 
 interface PasswordsViewProps {
@@ -30,7 +31,8 @@ export const PasswordsView: React.FC<PasswordsViewProps> = ({
   autoOpenNew,
   onConsumedAutoOpen,
 }) => {
-  const { data, savePassword, deletePassword, togglePinPassword, copyToClipboard } = useVault();
+  const { data, savePassword, deletePassword, togglePinPassword, copyToClipboard, showToast } =
+    useVault();
 
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [search, setSearch] = useState('');
@@ -121,16 +123,22 @@ export const PasswordsView: React.FC<PasswordsViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !password) return;
+    const validation = validateWithSchema(passwordFormSchema, {
+      title,
+      username,
+      password,
+      url: url || undefined,
+      category,
+      notes: notes || undefined,
+      pinned,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
     savePassword({
       id: editingEntry?.id,
-      title: title.trim(),
-      username: username.trim(),
-      password,
-      url: url.trim() || undefined,
-      category,
-      notes: notes.trim() || undefined,
-      pinned,
+      ...validation.data,
     });
     setModalOpen(false);
   };

@@ -242,6 +242,22 @@ begin
       or lower(coalesce(elem->>'identifier', '')) like '%' || v_query || '%'
       or lower(coalesce(elem->>'notes', '')) like '%' || v_query || '%'
     );
+  elsif v_scope = 'cards' then
+    select coalesce(jsonb_agg(elem), '[]'::jsonb)
+    into v_items
+    from jsonb_array_elements(coalesce(v_vault.payload->'cards', '[]'::jsonb)) as elem
+    where (
+      v_category = 'all'
+      or elem->>'cardType' = v_category
+    )
+    and (
+      v_query = ''
+      or lower(coalesce(elem->>'name', '')) like '%' || v_query || '%'
+      or lower(coalesce(elem->>'bankName', '')) like '%' || v_query || '%'
+      or lower(coalesce(elem->>'last4', '')) like '%' || v_query || '%'
+      or lower(coalesce(elem->>'notes', '')) like '%' || v_query || '%'
+      or lower(coalesce(elem->>'linkedServices', '')) like '%' || v_query || '%'
+    );
   elsif v_scope = 'subscriptions' then
     select coalesce(jsonb_agg(elem), '[]'::jsonb)
     into v_items

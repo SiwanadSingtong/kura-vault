@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { SWRConfig } from 'swr';
 import { AppShell } from './components/layout/AppShell';
 import { AuthScreen } from './components/modals/AuthScreen';
 import { LockScreen } from './components/modals/LockScreen';
@@ -8,6 +9,7 @@ import { useVault } from './context/VaultContext';
 import { VaultProvider } from './context/VaultProvider';
 import type { NavTab } from './types/vault';
 import { AssetsView } from './views/AssetsView';
+import { CardsView } from './views/CardsView';
 import { LedgerView } from './views/LedgerView';
 import { LibraryView } from './views/LibraryView';
 import { OverviewView } from './views/OverviewView';
@@ -20,8 +22,9 @@ const ALT_TAB_MAP: Record<string, NavTab> = {
   '2': 'passwords',
   '3': 'assets',
   '4': 'ledger',
-  '5': 'subscriptions',
-  '6': 'library',
+  '5': 'cards',
+  '6': 'subscriptions',
+  '7': 'library',
 };
 
 const VaultWorkspace: React.FC = () => {
@@ -123,6 +126,12 @@ const VaultWorkspace: React.FC = () => {
             onConsumedAutoOpen={clearAutoOpen}
           />
         )}
+        {activeTab === 'cards' && (
+          <CardsView
+            autoOpenNew={autoOpenNewForTab === 'cards'}
+            onConsumedAutoOpen={clearAutoOpen}
+          />
+        )}
         {activeTab === 'subscriptions' && (
           <SubscriptionsView
             autoOpenNew={autoOpenNewForTab === 'subscriptions'}
@@ -151,9 +160,18 @@ const VaultWorkspace: React.FC = () => {
 
 export function App() {
   return (
-    <VaultProvider>
-      <VaultWorkspace />
-    </VaultProvider>
+    <SWRConfig
+      value={{
+        revalidateIfStale: false,
+        revalidateOnFocus: false,
+        keepPreviousData: true,
+        dedupingInterval: 60_000,
+      }}
+    >
+      <VaultProvider>
+        <VaultWorkspace />
+      </VaultProvider>
+    </SWRConfig>
   );
 }
 

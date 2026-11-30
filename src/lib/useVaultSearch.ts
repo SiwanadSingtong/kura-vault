@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import useSWR from 'swr';
+import useSWR, { mutate } from 'swr';
 import { useVault } from '../context/VaultContext';
+import { evaluatePasswordStrength } from './crypto';
 import { useDebounce } from './useDebounce';
 import {
   type SearchRequestBody,
@@ -8,6 +9,24 @@ import {
   type SearchScope,
   searchVaultBackend,
 } from './vaultSearchApi';
+
+export const VAULT_SEARCH_CACHE_PREFIX = 'kura-vault-search';
+
+/**
+ * Invalidate SWR search cache for a specific scope (e.g. 'passwords') or all scopes.
+ * Called automatically after CRUD writes or Cloud Sync so cached tabs stay fresh.
+ */
+export function invalidateVaultSearchCache(scope?: SearchScope) {
+  return mutate(
+    (key) => {
+      if (!Array.isArray(key) || key[0] !== VAULT_SEARCH_CACHE_PREFIX) return false;
+      if (!scope) return true;
+      return key[2] === scope;
+    },
+    undefined,
+    { revalidate: true }
+  );
+}
 
 interface UseVaultSearchOptions {
   scope: SearchScope;
@@ -28,29 +47,33 @@ export function useVaultSearch<T>({
 }: UseVaultSearchOptions) {
   const { authUser, isEncrypted, data } = useVault();
   const { debouncedValue: debouncedQuery, isDebouncing } = useDebounce(query, debounceMs);
+  const trimmedQuery = debouncedQuery.trim();
+
+  // Smart Cache Rule:
+  // - When query is empty (''), always fetch/cache the full 'all' list for this scope once,
+  //   then filter by category client-side -> 0 API calls when switching All -> Banking -> Work!
+  // - When query is non-empty, send debounced backend search with category and cache per query.
+  const effectiveCategoryForApi = trimmedQuery === '' ? 'all' : category;
 
   const requestBody = useMemo<SearchRequestBody>(
     () => ({
       scope,
-      query: debouncedQuery.trim(),
-      filters: { category },
+      query: trimmedQuery,
+      filters: { category: effectiveCategoryForApi },
       pagination: { page, limit },
       sort: { field: 'updatedAt', direction: 'desc' },
     }),
-    [scope, debouncedQuery, category, page, limit]
+    [scope, trimmedQuery, effectiveCategoryForApi, page, limit]
   );
 
-  // Key includes user id, scope, debounced query, category, and local data length/sync version
-  const dataVersion = data[scope].length;
   const swrKey = [
-    'kura-vault-search',
+    VAULT_SEARCH_CACHE_PREFIX,
     authUser?.id || 'local',
     scope,
-    requestBody.query,
-    category,
+    trimmedQuery,
+    effectiveCategoryForApi,
     page,
     limit,
-    dataVersion,
     isEncrypted ? 'enc' : 'plain',
   ] as const;
 
@@ -63,19 +86,40 @@ export function useVaultSearch<T>({
         localFallbackData: data,
       }),
     {
-      keepPreviousData: true,
+      revalidateIfStale: false,
       revalidateOnFocus: false,
-      dedupingInterval: 2000,
+      keepPreviousData: true,
+      dedupingInterval: 60_000,
     }
   );
 
+  const items = useMemo<T[]>(() => {
+    const rawItems = response?.data || [];
+    if (trimmedQuery !== '' || category === 'all') {
+      return rawItems;
+    }
+
+    // Filter cached 'all' list instantaneously on category tab switches (0 API calls)
+    return rawItems.filter((item) => {
+      const record = item as Record<string, unknown>;
+      if (scope === 'passwords' && category === 'weak') {
+        const pw = typeof record.password === 'string' ? record.password : '';
+        return evaluatePasswordStrength(pw).score <= 2;
+      }
+      if (scope === 'cards') {
+        return record.cardType === category;
+      }
+      return record.category === category;
+    });
+  }, [response?.data, trimmedQuery, category, scope]);
+
   return {
-    items: response?.data || [],
-    total: response?.meta.total ?? 0,
+    items,
+    total: items.length,
     source: response?.meta.source ?? 'local_fallback',
-    isLoading: isDebouncing || isLoading || isValidating,
+    isLoading: (trimmedQuery !== '' && isDebouncing) || isLoading || isValidating,
     isDebouncing,
-    debouncedQuery: requestBody.query,
+    debouncedQuery: trimmedQuery,
     error,
   };
 }

@@ -2,6 +2,8 @@ import type {
   AssetCategory,
   BillingCycle,
   BookmarkCategory,
+  CardNetwork,
+  CardType,
   DocumentCategory,
   NoteCategory,
   PasswordCategory,
@@ -276,3 +278,28 @@ export const NOTE_CATEGORY_META: Record<
   recovery_key: { label: 'Recovery Key & ซอฟต์แวร์', badgeTone: 'danger' },
   general: { label: 'บันทึกทั่วไป', badgeTone: 'neutral' },
 };
+
+export const CARD_TYPE_META: Record<
+  CardType,
+  { label: string; shortLabel: string; badgeTone: 'info' | 'positive' }
+> = {
+  credit: { label: 'บัตรเครดิต', shortLabel: 'Credit', badgeTone: 'info' },
+  debit: { label: 'บัตรเดบิต', shortLabel: 'Debit', badgeTone: 'positive' },
+};
+
+export const CARD_NETWORK_META: Record<CardNetwork, { label: string }> = {
+  visa: { label: 'VISA' },
+  mastercard: { label: 'Mastercard' },
+  jcb: { label: 'JCB' },
+  unionpay: { label: 'UnionPay' },
+  other: { label: 'อื่นๆ' },
+};
+
+export function formatCardNumberDisplay(cardNumber?: string, last4?: string, revealed = false): string {
+  const digits = (cardNumber || '').replace(/\D/g, '');
+  if (revealed && digits.length >= 8) {
+    return digits.replace(/(.{4})/g, '$1 ').trim();
+  }
+  const tail = last4 || digits.slice(-4) || '••••';
+  return `•••• •••• •••• ${tail}`;
+}

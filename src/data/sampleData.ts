@@ -7,7 +7,7 @@ export function createSampleVaultData(): VaultData {
   const dayPrefix = ym;
 
   return {
-    version: 2,
+    version: 3,
     preferences: {
       monthlyBudget: 25000,
       autoLockMinutes: 15,
@@ -189,8 +189,48 @@ export function createSampleVaultData(): VaultData {
         category: 'transport',
         title: 'เติมบัตรเดินทาง BTS / MRT & ทางด่วน',
         date: today,
+        cardId: 'card-1',
         note: '',
         createdAt: `${today}T18:10:00`,
+      },
+    ],
+    cards: [
+      {
+        id: 'card-1',
+        name: 'KTC Visa Signature',
+        bankName: 'กรุงไทย (KTC)',
+        cardType: 'credit',
+        network: 'visa',
+        last4: '8842',
+        expiryMonth: '09',
+        expiryYear: '28',
+        creditLimit: 100000,
+        statementDay: 18,
+        dueDay: 5,
+        linkedServices: [
+          { id: 'ls-1', name: 'Grab', note: 'เดินทางและสั่งอาหาร' },
+          { id: 'ls-2', name: 'Shopee', note: 'ช้อปปิ้งออนไลน์' },
+          { id: 'ls-3', name: 'Apple Pay / App Store', note: 'ตัดค่าบริการรายเดือน' },
+        ],
+        notes: 'บัตรหลักสะสมแต้ม จ่ายเต็มจำนวนทุกเดือน',
+        active: true,
+        pinned: true,
+        updatedAt: today,
+      },
+      {
+        id: 'card-2',
+        name: 'KBank Debit / K-Web',
+        bankName: 'กสิกรไทย (KBank)',
+        cardType: 'debit',
+        network: 'mastercard',
+        last4: '1029',
+        expiryMonth: '04',
+        expiryYear: '29',
+        linkedServices: [{ id: 'ls-4', name: 'LINE MAN', note: 'หักบัญชีโดยตรง' }],
+        notes: 'ผูกกับบัญชีออมทรัพย์หลัก',
+        active: true,
+        pinned: false,
+        updatedAt: today,
       },
     ],
     subscriptions: [
@@ -204,6 +244,7 @@ export function createSampleVaultData(): VaultData {
         reminderDaysBefore: 7,
         autoPay: true,
         paymentMethod: 'หักบัตร KTC อัตโนมัติ',
+        cardId: 'card-1',
         notes: 'แพ็กเกจรายเดือนรวม VAT แล้ว',
         active: true,
         updatedAt: today,
@@ -218,6 +259,7 @@ export function createSampleVaultData(): VaultData {
         reminderDaysBefore: 5,
         autoPay: true,
         paymentMethod: 'Apple Pay / K-Web',
+        cardId: 'card-2',
         notes: 'YouTube 179 + iCloud 99 บาท',
         active: true,
         updatedAt: today,
@@ -369,7 +411,7 @@ export function createSampleVaultData(): VaultData {
 
 export function createEmptyVaultData(): VaultData {
   return {
-    version: 2,
+    version: 3,
     preferences: {
       monthlyBudget: 20000,
       autoLockMinutes: 15,
@@ -379,6 +421,7 @@ export function createEmptyVaultData(): VaultData {
     passwords: [],
     assets: [],
     transactions: [],
+    cards: [],
     subscriptions: [],
     bookmarks: [],
     documents: [],
@@ -391,10 +434,11 @@ export function normalizeVaultData(raw: Partial<VaultData>): VaultData {
   const sample = createSampleVaultData();
   const isV1Upgrade = !raw.version || raw.version < 2;
   return {
-    version: 2,
+    version: 3,
     passwords: Array.isArray(raw.passwords) ? raw.passwords : [],
     assets: Array.isArray(raw.assets) ? raw.assets : [],
     transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
+    cards: Array.isArray(raw.cards) ? raw.cards : [],
     subscriptions: Array.isArray(raw.subscriptions)
       ? raw.subscriptions
       : isV1Upgrade

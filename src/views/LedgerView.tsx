@@ -1,6 +1,7 @@
 import {
   CaretLeft,
   CaretRight,
+  CreditCard,
   DownloadSimple,
   PencilSimple,
   Plus,
@@ -20,6 +21,7 @@ import {
   TRANSACTION_CATEGORY_META,
 } from '../lib/format';
 import { useHotkeyN } from '../lib/useHotkeyN';
+import { monthlyBudgetSchema, transactionFormSchema, validateWithSchema } from '../schemas';
 import type {
   TransactionCategory,
   TransactionItem,
@@ -43,11 +45,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   autoOpenNew,
   onConsumedAutoOpen,
 }) => {
-  const { data, saveTransaction, deleteTransaction, updatePreferences, exportLedgerCsv } =
+  const { data, saveTransaction, deleteTransaction, updatePreferences, exportLedgerCsv, showToast } =
     useVault();
 
   const [selectedYm, setSelectedYm] = useState<string>(() => getCurrentYearMonth());
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
+  const [cardFilter, setCardFilter] = useState<string>('all'); // 'all' | 'cash_only' | cardId
 
   // Inline Quick-Entry Bar (Desktop & Web fast keyboard entry!)
   const [quickType, setQuickType] = useState<TransactionType>('expense');
@@ -55,6 +58,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [quickCategory, setQuickCategory] = useState<TransactionCategory>('food');
   const [quickTitle, setQuickTitle] = useState('');
   const [quickDate, setQuickDate] = useState(() => getTodayDateString());
+  const [quickCardId, setQuickCardId] = useState('');
   const quickAmountRef = useRef<HTMLInputElement | null>(null);
 
   // Add / Edit Transaction Modal
@@ -65,6 +69,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [category, setCategory] = useState<TransactionCategory>('food');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(() => getTodayDateString());
+  const [cardId, setCardId] = useState('');
   const [note, setNote] = useState('');
 
   // Budget Edit Modal
@@ -78,6 +83,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setCategory(initialType === 'expense' ? 'food' : 'salary');
     setTitle('');
     setDate(getTodayDateString());
+    setCardId('');
     setNote('');
     setModalOpen(true);
   }, []);
@@ -106,6 +112,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setCategory(tx.category);
     setTitle(tx.title);
     setDate(tx.date);
+    setCardId(tx.cardId || '');
     setNote(tx.note || '');
     setModalOpen(true);
   };
@@ -120,16 +127,23 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const handleQuickInlineSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(quickAmount);
-    if (Number.isNaN(num) || num <= 0) return;
+    const validation = validateWithSchema(transactionFormSchema, {
+      type: quickType,
+      amount: quickAmount.trim() === '' ? Number.NaN : Number(quickAmount),
+      category: quickCategory,
+      title: quickTitle,
+      date: quickDate,
+      cardId: quickType === 'expense' && quickCardId ? quickCardId : undefined,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
 
     const fallbackTitle = TRANSACTION_CATEGORY_META[quickCategory]?.label || 'รายการทั่วไป';
     saveTransaction({
-      type: quickType,
-      amount: num,
-      category: quickCategory,
-      title: quickTitle.trim() || fallbackTitle,
-      date: quickDate,
+      ...validation.data,
+      title: validation.data.title || fallbackTitle,
     });
     setQuickAmount('');
     setQuickTitle('');
@@ -147,29 +161,40 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(amount);
-    if (Number.isNaN(num) || num <= 0) return;
+    const validation = validateWithSchema(transactionFormSchema, {
+      type: txType,
+      amount: amount.trim() === '' ? Number.NaN : Number(amount),
+      category,
+      title,
+      date,
+      cardId: txType === 'expense' && cardId ? cardId : undefined,
+      note: note || undefined,
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
+    }
 
     const fallbackTitle = TRANSACTION_CATEGORY_META[category]?.label || 'รายการทั่วไป';
     saveTransaction({
       id: editingTx?.id,
-      type: txType,
-      amount: num,
-      category,
-      title: title.trim() || fallbackTitle,
-      date,
-      note: note.trim() || undefined,
+      ...validation.data,
+      title: validation.data.title || fallbackTitle,
     });
     setModalOpen(false);
   };
 
   const handleSaveBudget = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(budgetInput);
-    if (!Number.isNaN(num) && num >= 0) {
-      updatePreferences({ monthlyBudget: num });
-      setBudgetModalOpen(false);
+    const validation = validateWithSchema(monthlyBudgetSchema, {
+      monthlyBudget: budgetInput.trim() === '' ? Number.NaN : Number(budgetInput),
+    });
+    if (!validation.ok) {
+      showToast(validation.firstError);
+      return;
     }
+    updatePreferences({ monthlyBudget: validation.data.monthlyBudget });
+    setBudgetModalOpen(false);
   };
 
   const handleDownloadCsv = () => {
@@ -226,10 +251,36 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     };
   }, [monthTransactions, data.preferences.monthlyBudget]);
 
+  const cardMap = useMemo(() => {
+    const map = new Map<string, (typeof data.cards)[number]>();
+    for (const c of data.cards) map.set(c.id, c);
+    return map;
+  }, [data.cards]);
+
+  const activeCards = useMemo(() => data.cards.filter((c) => c.active), [data.cards]);
+
+  const selectedCardSummary = useMemo(() => {
+    if (cardFilter === 'all' || cardFilter === 'cash_only') return null;
+    const card = cardMap.get(cardFilter);
+    if (!card) return null;
+    const spent = monthTransactions
+      .filter((t) => t.type === 'expense' && t.cardId === card.id)
+      .reduce((sum, t) => sum + t.amount, 0);
+    const limit = card.creditLimit || 0;
+    const remaining = limit > 0 ? Math.max(0, limit - spent) : null;
+    return { card, spent, limit, remaining };
+  }, [cardFilter, cardMap, monthTransactions]);
+
   const visibleTransactions = useMemo(() => {
-    if (typeFilter === 'all') return monthTransactions;
-    return monthTransactions.filter((t) => t.type === typeFilter);
-  }, [monthTransactions, typeFilter]);
+    return monthTransactions.filter((t) => {
+      if (typeFilter !== 'all' && t.type !== typeFilter) return false;
+      if (cardFilter === 'cash_only' && t.cardId) return false;
+      if (cardFilter !== 'all' && cardFilter !== 'cash_only' && t.cardId !== cardFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [monthTransactions, typeFilter, cardFilter]);
 
   const groupedByDate = useMemo(() => {
     const groups: Array<{ date: string; items: TransactionItem[]; netDay: number }> = [];
@@ -374,6 +425,22 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             placeholder="ชื่อรายการ เช่น กาแฟ, ค่าน้ำมัน, เงินเดือน..."
             className="kura-input flex-1 text-xs bg-[var(--bg-surface)]"
           />
+
+          {quickType === 'expense' && activeCards.length > 0 && (
+            <select
+              value={quickCardId}
+              onChange={(e) => setQuickCardId(e.target.value)}
+              className="kura-input w-40 text-xs bg-[var(--bg-surface)]"
+              title="เลือกช่องทางชำระเงิน"
+            >
+              <option value="">เงินสด / โอน</option>
+              {activeCards.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} •{c.last4}
+                </option>
+              ))}
+            </select>
+          )}
 
           <input
             type="date"
@@ -520,7 +587,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             stats.breakdown.length > 0 ? 'lg:col-span-8' : 'lg:col-span-12'
           } space-y-3`}
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 { id: 'all', label: 'ทั้งหมด' },
@@ -541,7 +608,59 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 {tab.label}
               </button>
             ))}
+
+            {activeCards.length > 0 && (
+              <>
+                <span className="mx-1 h-4 w-px bg-[var(--border-hairline)]" />
+                <select
+                  value={cardFilter}
+                  onChange={(e) => setCardFilter(e.target.value)}
+                  aria-label="กรองตามบัตรที่ใช้จ่าย"
+                  className="kura-input w-auto py-1.5 text-xs bg-[var(--bg-surface)]"
+                >
+                  <option value="all">ทุกช่องทางจ่าย</option>
+                  <option value="cash_only">เฉพาะเงินสด / โอน</option>
+                  {activeCards.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      บัตร {c.name} •{c.last4}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
+
+          {/* Card Billing & Remaining Limit Banner when filtering by a card */}
+          {selectedCardSummary && (
+            <div className="kura-card p-3.5 sm:px-4 bg-[var(--bg-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <CreditCard size={16} weight="bold" className="text-[var(--pastel-slate-text)] shrink-0" />
+                <div>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {selectedCardSummary.card.name} •{selectedCardSummary.card.last4}
+                  </span>
+                  <span className="ml-2 text-[var(--text-secondary)]">
+                    ยอดรูดเดือนนี้{' '}
+                    <strong className="font-mono-num text-[var(--text-primary)]">
+                      {formatCurrency(selectedCardSummary.spent)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+              {selectedCardSummary.remaining !== null && (
+                <div className="text-xs font-mono-num">
+                  <span className="text-[var(--text-muted)]">วงเงินคงเหลือ: </span>
+                  <span className="font-semibold text-[var(--pastel-sage-text)]">
+                    {formatCurrency(selectedCardSummary.remaining)}
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    {' '}
+                    / {formatCurrency(selectedCardSummary.limit)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {groupedByDate.length === 0 ? (
             <div className="kura-card p-10 text-center space-y-3">
@@ -571,11 +690,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-subtle)] transition-colors"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-medium truncate">{tx.title}</span>
                             <span className="kura-badge kura-badge-neutral">
                               {TRANSACTION_CATEGORY_META[tx.category]?.label}
                             </span>
+                            {tx.cardId && cardMap.get(tx.cardId) && (
+                              <span className="kura-badge kura-badge-info">
+                                <CreditCard size={11} weight="bold" />
+                                {cardMap.get(tx.cardId)!.name} •{cardMap.get(tx.cardId)!.last4}
+                              </span>
+                            )}
                           </div>
                           {tx.note && (
                             <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
@@ -727,6 +852,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               className="kura-input"
             />
           </div>
+
+          {txType === 'expense' && activeCards.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                ช่องทางชำระเงิน (ถ้าจ่ายผ่านบัตรจะคำนวณวงเงินคงเหลือให้อัตโนมัติ)
+              </label>
+              <select
+                value={cardId}
+                onChange={(e) => setCardId(e.target.value)}
+                className="kura-input"
+              >
+                <option value="">เงินสด / โอนผ่านบัญชีธนาคาร</option>
+                {activeCards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} •{c.last4}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
